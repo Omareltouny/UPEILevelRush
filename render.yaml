@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: level-rush
+    runtime: python
+    plan: free
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: python server/server.py
+    envVars:
+      - key: DATABASE_URL
+        sync: false
