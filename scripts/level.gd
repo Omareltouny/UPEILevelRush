@@ -417,6 +417,7 @@ func build_physics_bodies() -> void:
 					var col := CollisionShape2D.new()
 					col.shape = flag_shape
 					area.add_child(col)
+					area.add_child(FlagGlow.new())
 					_physics_container.add_child(area)
 				Tile.CRUMBLE:
 					var crumble := CrumblePlatform.new()
@@ -700,6 +701,7 @@ class CrumblePlatform extends StaticBody2D:
 			_state = State.SHAKING
 			_timer = SHAKE_TIME
 			queue_redraw()
+			get_tree().call_group("juice", "event", "crack", global_position, 1.0)
 
 	func _process(delta: float) -> void:
 		match _state:
@@ -711,6 +713,7 @@ class CrumblePlatform extends StaticBody2D:
 					_timer = RESPAWN_TIME
 					_col.set_deferred("disabled", true)
 					queue_redraw()
+					get_tree().call_group("juice", "event", "crumble", global_position, 1.0)
 			State.GONE:
 				_timer -= delta
 				if _timer <= 0.0:
@@ -788,6 +791,9 @@ class SwitchTile extends Area2D:
 			_pressed = true
 			queue_redraw()
 			get_tree().call_group("gates", "unlock")
+			get_tree().call_group("juice", "event", "switch", global_position, 1.0)
+			for g in get_tree().get_nodes_in_group("gates"):
+				get_tree().call_group("juice", "event", "gate", g.global_position, 1.0)
 
 	func _draw() -> void:
 		var half := TILE_SIZE * 0.5
@@ -853,12 +859,20 @@ class CoinTile extends Area2D:
 			visible = false
 			set_deferred("monitoring", false)
 			collected.emit()
+			get_tree().call_group("juice", "event", "coin", global_position, 1.0)
 
 	func _draw() -> void:
 		if _collected:
 			return
 		var bob := sin(_time * 4.5) * 2.5
+		var pulse := 0.5 + 0.5 * sin(_time * 3.0)
+		draw_circle(Vector2(0.0, bob), 17.0 + pulse * 3.0, Color(COL_COIN, 0.10 + pulse * 0.08))
+		draw_circle(Vector2(0.0, bob), 13.5, Color(COL_COIN, 0.22))
 		draw_circle(Vector2(0.0, bob), 11.0, COL_COIN)
+		# glint
+		var gx := fmod(_time * 0.8, 1.6) * 20.0 - 10.0
+		if absf(gx) < 8.0:
+			draw_line(Vector2(gx - 2.0, bob + 6.0), Vector2(gx + 2.0, bob - 6.0), Color(1, 1, 1, 0.7), 2.0)
 		draw_arc(Vector2(0.0, bob), 7.0, 0.0, TAU, 16, COL_COIN_RIM, 2.0)
 
 
@@ -938,6 +952,7 @@ class WalkerEnemy extends CharacterBody2D:
 			return
 		if p.velocity.y > 0.0 and p.position.y < position.y - 4.0:
 			p.bounce_stomp()
+			get_tree().call_group("juice", "event", "stomp", global_position, 1.0)
 			queue_free()
 		else:
 			p.die()
@@ -947,6 +962,25 @@ class WalkerEnemy extends CharacterBody2D:
 		var eye_offset := 3.0 * _dir
 		draw_rect(Rect2(-7.0 + eye_offset, -4.0, 4.0, 5.0), Color.WHITE)
 		draw_rect(Rect2(3.0 + eye_offset, -4.0, 4.0, 5.0), Color.WHITE)
+
+
+# Pulsing halo and rising sparkles around the goal flag (play mode only).
+class FlagGlow extends Node2D:
+	var _t := 0.0
+
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var pulse := 0.5 + 0.5 * sin(_t * 3.0)
+		draw_circle(Vector2(0, -4), 26.0 + pulse * 6.0, Color(0.0, 0.9, 0.2, 0.07 + pulse * 0.05))
+		draw_circle(Vector2(0, -4), 18.0, Color(0.0, 0.9, 0.2, 0.08))
+		for i in 5:
+			var ph := fmod(_t * 0.6 + float(i) * 0.2, 1.0)
+			var x := sin(float(i) * 2.1 + _t) * 14.0
+			var y := 14.0 - ph * 54.0
+			draw_circle(Vector2(x, y), 2.0, Color(0.7, 1.0, 0.7, 0.8 * (1.0 - ph)))
 
 
 class FlyerEnemy extends Area2D:

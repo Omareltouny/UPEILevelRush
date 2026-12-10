@@ -31,6 +31,20 @@ var touch_left := false
 var touch_right := false
 var touch_jump := false
 
+# Juice: squash & stretch and speed trail
+var _sx := 1.0
+var _sy := 1.0
+var _trail: Array = [] # recent global positions while moving fast
+var _was_on_floor := true
+
+
+func _juice(name: String, pos: Vector2, strength: float = 1.0) -> void:
+	get_tree().call_group("juice", "event", name, pos, strength)
+
+
+func _feet() -> Vector2:
+	return global_position + Vector2(0.0, 14.0)
+
 
 func _ready() -> void:
 	add_to_group("player")
@@ -59,6 +73,10 @@ func reset_at(pos: Vector2) -> void:
 	_coyote_timer = 0.0
 	_jump_buffer_timer = 0.0
 	_on_ice = false
+	_sx = 1.0
+	_sy = 1.0
+	_trail.clear()
+	_was_on_floor = true
 	visible = true
 	set_physics_process(true)
 	_hurtbox.set_deferred("monitoring", true)
@@ -93,6 +111,9 @@ func _physics_process(delta: float) -> void:
 		velocity.y = _compute_jump_velocity(jump_tiles)
 		_coyote_timer = 0.0
 		_jump_buffer_timer = 0.0
+		_sx = 0.78
+		_sy = 1.26
+		_juice("jump", _feet())
 
 	# Horizontal movement
 	var dir := 0.0
@@ -111,6 +132,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, fric * delta)
 
+	var fall_speed := velocity.y
 	move_and_slide()
 
 	_on_ice = false
@@ -121,6 +143,28 @@ func _physics_process(delta: float) -> void:
 			if col.get_normal().y < -0.7 and collider is Node and collider.is_in_group("ice"):
 				_on_ice = true
 				break
+
+	# Landing: squash + dust, harder landings squash more
+	var on_floor := is_on_floor()
+	if on_floor and not _was_on_floor and fall_speed > 120.0:
+		var k := clampf((fall_speed - 120.0) / 900.0, 0.0, 1.0)
+		_sx = lerpf(1.12, 1.38, k)
+		_sy = lerpf(0.88, 0.66, k)
+		_juice("land_ice" if _on_ice else "land", _feet(), k)
+	_was_on_floor = on_floor
+
+	# Ease squash/stretch back to normal
+	_sx = lerpf(_sx, 1.0, minf(1.0, delta * 12.0))
+	_sy = lerpf(_sy, 1.0, minf(1.0, delta * 12.0))
+
+	# Speed trail when running at full speed or launched by a spring
+	if absf(velocity.x) > RUN_SPEED * 0.9 or velocity.y < -700.0:
+		_trail.push_front(global_position)
+	elif not _trail.is_empty():
+		_trail.pop_back()
+	if _trail.size() > 6:
+		_trail.resize(6)
+	queue_redraw()
 
 	# Keep within horizontal screen bounds
 	position.x = clampf(position.x, 12.0, Level.WORLD_WIDTH - 12.0)
@@ -149,6 +193,9 @@ func _on_hurtbox_area_entered(area: Area2D) -> void:
 		if velocity.y >= -60.0:
 			velocity.y = _compute_jump_velocity(SPRING_TILES)
 			_coyote_timer = 0.0
+			_sx = 0.65
+			_sy = 1.45
+			_juice("spring", _feet())
 			if area.has_meta("cell"):
 				var level_node := get_parent()
 				if level_node and level_node.has_method("trigger_spring_squash"):
@@ -167,6 +214,8 @@ func die() -> void:
 func bounce_stomp() -> void:
 	velocity.y = -360.0
 	_coyote_timer = 0.0
+	_sx = 1.3
+	_sy = 0.75
 
 
 func _trigger_death() -> void:
@@ -180,8 +229,17 @@ func _trigger_death() -> void:
 
 
 func _draw() -> void:
+	# Speed trail: fading ghosts at recent positions
+	for i in range(_trail.size() - 1, 0, -1):
+		var gp: Vector2 = _trail[i]
+		var lp := gp - global_position
+		var a := 0.32 * (1.0 - float(i) / 7.0)
+		draw_rect(Rect2(lp.x - 11.0, lp.y - 13.0, 22.0, 26.0), Color(COL_BODY, a))
+	# Squash & stretch, anchored at the feet
+	draw_set_transform(Vector2(0.0, 14.0 * (1.0 - _sy)), 0.0, Vector2(_sx, _sy))
 	# 24 x 28 px pink square with two white eye dots
 	draw_rect(Rect2(-12.0, -14.0, 24.0, 28.0), COL_BODY)
 	var eye_offset_x := 3.0 * _facing
 	draw_circle(Vector2(-3.0 + eye_offset_x, -4.0), 2.6, COL_EYE)
 	draw_circle(Vector2(5.0 + eye_offset_x, -4.0), 2.6, COL_EYE)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -51,6 +51,9 @@ var _multi_touch := false
 var _pinch_last_dist := 0.0
 var _pinch_last_mid := Vector2.ZERO
 var _pinch_enabled := false
+var juice: Node
+var _shake_strength := SHAKE_STRENGTH
+var _shake_total := SHAKE_DURATION
 var _death_particles: CPUParticles2D
 var _confetti_particles: CPUParticles2D
 
@@ -61,6 +64,19 @@ func _ready() -> void:
 	camera = $Camera2D
 	online = OnlineClient.new()
 	add_child(online)
+
+	juice = preload("res://scripts/juice.gd").new()
+	juice.name = "Juice"
+	juice.game = self
+	add_child(juice)
+	juice.attach_flash(ui)
+	juice.set_theme_music(level.current_theme)
+	ui.set_sound_muted(juice.muted)
+	ui.sound_toggle_requested.connect(func():
+		juice.set_muted(not juice.muted)
+		ui.set_sound_muted(juice.muted)
+	)
+	ui.connect_click_sounds(func(): juice.event("click"))
 
 	_setup_particles()
 
@@ -91,7 +107,10 @@ func _ready() -> void:
 	online.score_submitted.connect(func(_lid: int, scores: Array): ui.show_leaderboard_popup(current_level_name, scores))
 	online.request_failed.connect(func(msg: String): ui.show_toast(msg))
 	level.coin_collected.connect(_on_coin_collected)
-	level.max_coins_reached.connect(func(): ui.show_toast("Max 3 coins per level!"))
+	level.max_coins_reached.connect(func():
+		ui.show_toast("Max 3 coins per level!")
+		juice.event("deny")
+	)
 
 	_pinch_enabled = ui.feature_on("pinch")
 	_load_achievements()
@@ -200,11 +219,11 @@ func _process(delta: float) -> void:
 				player.reset_at(level.get_start_world_pos())
 
 	if _shake_timer > 0.0:
-		_shake_timer -= delta
-		var ratio := clampf(_shake_timer / SHAKE_DURATION, 0.0, 1.0)
+		_shake_timer -= delta / maxf(Engine.time_scale, 0.001)
+		var ratio := clampf(_shake_timer / _shake_total, 0.0, 1.0)
 		camera.offset = Vector2(
-			randf_range(-SHAKE_STRENGTH, SHAKE_STRENGTH) * ratio,
-			randf_range(-SHAKE_STRENGTH, SHAKE_STRENGTH) * ratio
+			randf_range(-_shake_strength, _shake_strength) * ratio,
+			randf_range(-_shake_strength, _shake_strength) * ratio
 		)
 		if _shake_timer <= 0.0:
 			camera.offset = Vector2.ZERO
@@ -373,6 +392,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_apply_edit_at_mouse(true)
 
 
+func add_shake(strength: float, duration: float) -> void:
+	if _shake_timer > 0.0 and strength < _shake_strength * (_shake_timer / _shake_total):
+		return
+	_shake_strength = strength
+	_shake_total = duration
+	_shake_timer = duration
+
+
 func _select_piece(index: int, tile_type: int) -> void:
 	ui.set_selected_piece(index)
 	level.selected_tile = tile_type
@@ -383,10 +410,17 @@ func _apply_edit_at_mouse(erase: bool) -> void:
 	var cell := level.screen_to_cell(local_pos)
 	if not level.in_bounds(cell):
 		return
+	var before: int = level.grid[cell.y][cell.x]
 	if erase or ui.get_edit_tool() == GameUI.EditTool.ERASE:
 		level.erase_tile(cell)
 	else:
 		level.place_tile(cell, level.selected_tile)
+	var after: int = level.grid[cell.y][cell.x]
+	if after != before:
+		if after == Level.Tile.EMPTY:
+			juice.event("erase")
+		else:
+			juice.event("place", Vector2.INF, float(after))
 	is_verified_clear = false
 	current_online_level_id = -1
 
@@ -517,6 +551,7 @@ func _on_undo_requested() -> void:
 	if not is_edit_mode:
 		return
 	if level.undo():
+		juice.event("undo")
 		is_verified_clear = false
 		current_online_level_id = -1
 
@@ -575,6 +610,7 @@ func _on_theme_cycle() -> void:
 	# Theme is cosmetic, so it works in play mode too.
 	level.set_theme(level.current_theme + 1)
 	ui.set_theme_name(Level.THEME_NAMES[level.current_theme])
+	juice.set_theme_music(level.current_theme)
 	ui.show_toast("Theme: %s" % Level.THEME_NAMES[level.current_theme])
 	if is_edit_mode:
 		is_verified_clear = false
@@ -677,7 +713,7 @@ func _on_player_died(death_pos: Vector2) -> void:
 	_death_particles.position = death_pos
 	_death_particles.restart()
 	_death_particles.emitting = true
-	_shake_timer = SHAKE_DURATION
+	juice.event("death", level.to_global(death_pos))
 	_respawn_timer = RESPAWN_DELAY
 	_pending_respawn = true
 
@@ -688,6 +724,7 @@ func _on_player_won() -> void:
 	var net_time := maxf(0.0, elapsed_time - float(coins_collected) * COIN_TIME_BONUS)
 
 	ui.show_cleared(elapsed_time, coins_collected, total_coins, net_time)
+	juice.event("win", player.global_position if is_instance_valid(player) else Vector2.INF)
 	_save_level_progress(net_time, coins_collected)
 
 	_unlock_achievement("first_clear", "First Clear", "Reach the flag")
@@ -792,6 +829,7 @@ func _on_online_level_published(ok: bool, info: Dictionary) -> void:
 	current_level_name = str(info.get("title", "Published Level"))
 	_unlock_achievement("architect", "Architect", "Publish a level online")
 	ui.show_toast("Published! Level #%d" % current_online_level_id)
+	juice.event("publish")
 
 
 func _on_browse_requested() -> void:

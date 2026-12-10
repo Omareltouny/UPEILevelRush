@@ -20,6 +20,7 @@ signal score_name_submitted(player_name: String)
 signal editor_scroll_requested(delta_x: float)
 signal undo_requested
 signal editor_zoom_cycle_requested
+signal sound_toggle_requested
 
 enum EditTool { PAINT = 0, ERASE = 1, PAN = 2 }
 
@@ -57,6 +58,8 @@ var _palette_container: HBoxContainer
 var _menu_popup: PanelContainer
 var _menu_theme_btn: Button
 var _menu_zoom_btn: Button
+var _sound_button: Button
+var _sound_icon: Control
 var _menu_jump_lbl: Label
 var _is_mobile_layout := false
 var _mobile_bar_h := 56.0
@@ -209,6 +212,23 @@ func is_modal_open() -> bool:
 	)
 
 
+func set_sound_muted(m: bool) -> void:
+	if _sound_icon != null:
+		_sound_icon.set("muted", m)
+		_sound_icon.queue_redraw()
+
+
+# Every button built so far gets a click sound.
+func connect_click_sounds(cb: Callable) -> void:
+	var stack: Array[Node] = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Button:
+			(n as Button).pressed.connect(cb)
+		for c in n.get_children():
+			stack.append(c)
+
+
 func get_bottom_bar_height() -> float:
 	return -_bottom_bar.offset_top if _bottom_bar.visible else 0.0
 
@@ -240,6 +260,10 @@ func _apply_responsive_scale() -> void:
 
 func _set_mobile_layout(mobile: bool) -> void:
 	_is_mobile_layout = mobile
+	_update_tool_text()
+	if _sound_button != null:
+		_sound_button.get_parent().add_theme_constant_override("separation", 4 if mobile else 6)
+		_sound_button.custom_minimum_size = Vector2(40 if mobile else 44, 40)
 	_layout_touch_pads()
 	_layout_cleared_banner()
 	var desktop_only := [
@@ -274,9 +298,9 @@ func _set_mobile_layout(mobile: bool) -> void:
 				pcb.custom_minimum_size = Vector2(w, pal_h)
 		_mode_button.text = "PLAY" if _mode_button.text.begins_with("PLAY") else "EDIT"
 		_mode_button.custom_minimum_size = Vector2(68, btn_h)
-		_tool_button.custom_minimum_size = Vector2(84, btn_h)
-		_undo_button.custom_minimum_size = Vector2(56, btn_h)
-		_menu_button.custom_minimum_size = Vector2(64, btn_h)
+		_tool_button.custom_minimum_size = Vector2(66, btn_h)
+		_undo_button.custom_minimum_size = Vector2(52, btn_h)
+		_menu_button.custom_minimum_size = Vector2(58, btn_h)
 		_coin_label.custom_minimum_size = Vector2(40, 0)
 		_timer_label.custom_minimum_size = Vector2(66, 0)
 		_timer_label.add_theme_font_size_override("font_size", 15)
@@ -463,6 +487,18 @@ func _build_ui() -> void:
 	_menu_button.add_theme_font_size_override("font_size", 16)
 	_menu_button.pressed.connect(_open_mobile_menu)
 	hbox.add_child(_menu_button)
+
+	# Speaker / mute button (drawn icon, no font glyph needed)
+	_sound_button = Button.new()
+	_sound_button.custom_minimum_size = Vector2(44, 40)
+	_sound_button.focus_mode = Control.FOCUS_NONE
+	_sound_button.tooltip_text = "Sound on/off"
+	_sound_button.pressed.connect(func(): sound_toggle_requested.emit())
+	_sound_icon = SpeakerIcon.new()
+	_sound_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sound_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sound_button.add_child(_sound_icon)
+	hbox.add_child(_sound_button)
 
 	# Spacer
 	var spacer := Control.new()
@@ -1401,13 +1437,14 @@ func set_editor_zoom_label(zoom_val: float) -> void:
 
 func _cycle_edit_tool() -> void:
 	_edit_tool = (_edit_tool + 1) % 3
-	match _edit_tool:
-		EditTool.PAINT:
-			_tool_button.text = "Tool:Paint"
-		EditTool.ERASE:
-			_tool_button.text = "Tool:Erase"
-		EditTool.PAN:
-			_tool_button.text = "Tool:Pan"
+	_update_tool_text()
+
+
+func _update_tool_text() -> void:
+	var names := ["Paint", "Erase", "Pan"]
+	var n: String = names[_edit_tool]
+	# Phones drop the "Tool:" prefix so the top bar fits.
+	_tool_button.text = n if _is_mobile_layout else "Tool:" + n
 
 
 func _on_fullscreen_pressed() -> void:
@@ -1647,3 +1684,23 @@ class FlagIndicator extends Control:
 			_pos - _dir * 6.0 - perp * 6.0,
 		])
 		draw_colored_polygon(pts, Color("#00e436"))
+
+
+class SpeakerIcon extends Control:
+	var muted := false
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var col := Color(1, 1, 1, 0.9)
+		draw_rect(Rect2(c.x - 11.0, c.y - 4.0, 6.0, 8.0), col)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(c.x - 5.0, c.y - 4.0), Vector2(c.x + 2.0, c.y - 10.0),
+			Vector2(c.x + 2.0, c.y + 10.0), Vector2(c.x - 5.0, c.y + 4.0),
+		]), col)
+		if muted:
+			var red := Color("#ff004d")
+			draw_line(Vector2(c.x + 5.0, c.y - 5.0), Vector2(c.x + 13.0, c.y + 5.0), red, 2.5)
+			draw_line(Vector2(c.x + 13.0, c.y - 5.0), Vector2(c.x + 5.0, c.y + 5.0), red, 2.5)
+		else:
+			draw_arc(Vector2(c.x + 2.0, c.y), 6.0, -0.9, 0.9, 8, col, 2.0)
+			draw_arc(Vector2(c.x + 2.0, c.y), 10.5, -0.9, 0.9, 10, col, 2.0)
