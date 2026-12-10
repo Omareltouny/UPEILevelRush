@@ -70,7 +70,7 @@ func _make_steps() -> Array:
 		 "body": "Ice: slippery, hard to stop on.\nSwitch: step on it to open every Gate.\nGate: a wall until a Switch is pressed.\nCoin: grab it to improve your result (max 3).\nWalker: jump on its head to defeat it; touching its side is deadly.\nFlyer: the winged bat bobbing up and down. Avoid it!",
 		 "target": "palette"},
 		{"title": "Need ideas?",
-		 "body": "Great levels follow 4 steps: Introduce an idea safely, Develop it, add a Twist, then Conclude. Turn on the 4-Step Guide in the Menu to see the zones, or open an Example Level to see it done.",
+		 "body": "Great levels follow 4 steps: Introduce an idea safely, Develop it, add a Twist, then Conclude. Turn on the 4-Step Guide in the Menu to see the zones, or open an Example Level to see it done. The Final Test mixes both examples.",
 		 "target": "menu"},
 		{"title": "5. Test it",
 		 "body": "Press PLAY to try your level. " + move_how + " RETRY starts over.\n\nYou must reach the Flag once yourself before you can publish.",

@@ -30,13 +30,15 @@ const GENERIC_CAPTIONS := [
 
 
 static func names() -> Array:
-	return ["Springs", "Enemies"]
+	return ["Springs", "Enemies", "Final Test"]
 
 
 static func build(name: String) -> Dictionary:
 	match name:
 		"Enemies":
 			return _enemies()
+		"Final Test":
+			return _final_test()
 	return _springs()
 
 
@@ -174,3 +176,62 @@ static func _enemies() -> Dictionary:
 		{"title": "4  CONCLUDE", "text": "Walkers and Flyers together. Put it all together and reach the Flag!"},
 	]
 	return _finish(g, 2, caps, Vector2i(3, FLOOR - 1))
+
+
+# --------------------------------------------------------------- Final Test
+# Springs + Walkers + Flyers combined. Players who learned each idea in the
+# two example levels can read this level at a glance: that is the payoff of
+# the 4-step method.
+static func _final_test() -> Dictionary:
+	var g := _blank()
+	# 1 INTRODUCE (review): both ideas again, safe and separate.
+	_ground(g, 0, 29)
+	g[FLOOR - 1][6] = GROUND
+	g[FLOOR - 1][12] = WALKER # patrols 7-17
+	g[FLOOR - 1][18] = GROUND
+	g[FLOOR - 4][12] = COIN
+	g[FLOOR - 1][22] = SPRING
+	_block(g, 25, 26, FLOOR - 5, FLOOR - 1) # wall: needs the spring
+
+	# 2 DEVELOP: spring over a pit, landing on a Walker's ledge.
+	_ground(g, 30, 35)
+	g[FLOOR - 1][34] = SPRING
+	# pit 36-39
+	_ground(g, 40, 51, FLOOR - 2)
+	g[FLOOR - 3][44] = GROUND # safe landing strip 40-43, then the Walker
+	g[FLOOR - 3][47] = WALKER # patrols 45-49
+	g[FLOOR - 3][50] = GROUND
+	_ground(g, 52, 59)
+	g[FLOOR - 1][57] = SPIKES # room to land after the ledge, then hop
+	g[FLOOR - 1][58] = SPIKES
+
+	# 3 TWIST: the ideas combine. The spring throws you over a wall and down
+	# onto a Walker; then a Flyer guards a gap.
+	_ground(g, 60, 78)
+	g[FLOOR - 1][61] = SPRING
+	_block(g, 64, 65, FLOOR - 6, FLOOR - 1) # too tall to jump
+	g[FLOOR - 8][65] = COIN
+	g[FLOOR - 1][70] = WALKER # patrols 66-75 behind the wall: stomp it as you land
+	g[FLOOR - 1][76] = GROUND
+	# 2 tiles of run-up, then gap 79-81 with a Flyer
+	g[FLOOR - 4][80] = FLYER
+	_ground(g, 82, 89)
+
+	# 4 CONCLUDE: spring jump past a Flyer, one last Walker, the Flag.
+	_ground(g, 90, 95)
+	g[FLOOR - 1][93] = SPRING
+	# pit 96-99, Flyer high over it
+	g[FLOOR - 9][97] = FLYER
+	g[FLOOR - 7][98] = COIN
+	_ground(g, 100, 119, FLOOR - 3)
+	g[FLOOR - 4][104] = GROUND
+	g[FLOOR - 4][108] = WALKER
+	g[FLOOR - 4][112] = GROUND
+	g[FLOOR - 4][116] = FLAG
+	var caps := [
+		{"title": "1  INTRODUCE", "text": "You already know springs and Walkers. Here they are again, safe and one at a time."},
+		{"title": "2  DEVELOP", "text": "Spring over a pit onto a ledge, then deal with the Walker there."},
+		{"title": "3  TWIST", "text": "The ideas combine: the spring throws you over a wall and down onto a Walker. Then a Flyer guards a gap."},
+		{"title": "4  CONCLUDE", "text": "The final exam: a spring jump under a Flyer, one last Walker, then the Flag!"},
+	]
+	return _finish(g, 1, caps, Vector2i(3, FLOOR - 1))

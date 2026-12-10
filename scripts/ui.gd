@@ -1188,6 +1188,7 @@ func _build_popups() -> void:
 	_guide_menu_btn = _add_menu_btn(menu_list, "4-Step Guide: OFF", func(): _menu_popup.visible = false; guide_toggle_requested.emit())
 	_add_menu_btn(menu_list, "Example Level: Springs", func(): _menu_popup.visible = false; lesson_requested.emit("Springs"))
 	_add_menu_btn(menu_list, "Example Level: Enemies", func(): _menu_popup.visible = false; lesson_requested.emit("Enemies"))
+	_add_menu_btn(menu_list, "Final Test (Springs + Enemies)", func(): _menu_popup.visible = false; lesson_requested.emit("Final Test"))
 	_add_menu_btn(menu_list, "Browse Levels", func(): _menu_popup.visible = false; browse_requested.emit())
 	_add_menu_btn(menu_list, "Publish Level", func(): _menu_popup.visible = false; publish_menu_requested.emit())
 	_add_menu_btn(menu_list, "Leaderboard", func(): _menu_popup.visible = false; leaderboard_requested.emit(-1))
