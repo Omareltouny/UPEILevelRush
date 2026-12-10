@@ -86,3 +86,9 @@
    - `export/windows/LevelRush_Demo.exe` was exported prior to the very last mobile `ui.gd`/`level.gd`/`game.gd` polish commit; re-export Windows Desktop if distributing a fresh `.exe`.
 7. **Source not in git:** `git ls-files` shows only `Dockerfile`, `render.yaml`, `server/` and `export/web/` — `scripts/`, `main.tscn`, `project.godot`, `export_presets.cfg` are untracked. Commit them (and add `.godot/` + `server/__pycache__/` to `.gitignore`) so the source is backed up.
 8. `_backup_pre_claude/` (has `.gdignore`) holds the pre-2026-12-10 scripts; delete once the changes are confirmed.
+
+## 6. White screen on iPhone (solved 2026-12-10)
+- Cause: the phone kept a cached `index.html` whose `GODOT_CONFIG.fileSizes` named the *old* `index.pck` size while the server sent the new pck → white screen on the plain URL only (any `?query` URL fetched a fresh page and worked).
+- Fix: `server.py` middleware `no_stale_game_files` sends `Cache-Control: no-cache` on every response (browsers revalidate; unchanged files return 304).
+- Juice (`scripts/juice.gd`, no class_name, created by `game.gd` via preload) is on everywhere. Troubleshooting switches: `?off=music,sfx,fx,bar`.
+- The earlier popup X / landscape slim bars / pinch-zoom are still behind `?on=x,landscape,pinch` (`GameUI.feature_on`). They were probably never broken (same cache issue) and can be turned on by default.

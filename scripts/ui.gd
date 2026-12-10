@@ -86,9 +86,6 @@ func feature_on(f: String) -> bool:
 	return _features.has(f)
 
 
-# Juice parts are on everywhere except iPhones/iPads, where each one stays off
-# until the URL turns it on (?on=music,sfx,fx,bar or ?on=all) while we find
-# which part crashes iPhone browsers.
 var _is_ios_cached := -1
 
 
@@ -101,11 +98,20 @@ func is_ios_web() -> bool:
 	return _is_ios_cached == 1
 
 
+# All juice is on by default everywhere. For troubleshooting a part can be
+# switched off from the URL: ?off=music,sfx,fx,bar
 func juice_on(f: String) -> bool:
-	if not is_ios_web():
+	if not OS.has_feature("web"):
 		return true
-	feature_on("")
-	return _features.has(f) or _features.has("all")
+	var q := str(JavaScriptBridge.eval("window.location.search", true))
+	var i := q.find("off=")
+	if i == -1:
+		return true
+	var rest := q.substr(i + 4)
+	var amp := rest.find("&")
+	if amp != -1:
+		rest = rest.substr(0, amp)
+	return not (f in rest.split(","))
 var _last_scale_factor := 1.0
 
 var _save_popup: PanelContainer

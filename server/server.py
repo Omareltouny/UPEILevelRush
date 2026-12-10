@@ -32,6 +32,17 @@ app.add_middleware(
 )
 
 
+# Game files must never be served from a stale browser cache: an old
+# index.html paired with a new index.pck leaves phones on a white screen.
+# "no-cache" still lets browsers keep the files, but they check with the
+# server first (a quick 304 "not modified" when nothing changed).
+@app.middleware("http")
+async def no_stale_game_files(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 def _ph(query: str) -> str:
     return query.replace("?", "%s") if USE_PG else query
 
