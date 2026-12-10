@@ -82,6 +82,12 @@ func _ready() -> void:
 
 	ui.piece_selected.connect(_on_piece_selected)
 	ui.mode_toggle_requested.connect(toggle_mode)
+	ui.tutorial_requested.connect(func():
+		# The tour explains the editor, so make sure we're in it.
+		if not is_edit_mode:
+			toggle_mode()
+		ui.start_tutorial()
+	)
 	ui.jump_height_changed.connect(_on_jump_height_changed)
 	ui.clear_dots_requested.connect(_on_clear_dots)
 	ui.save_level_requested.connect(_on_save_level)

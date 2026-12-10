@@ -21,6 +21,7 @@ signal editor_scroll_requested(delta_x: float)
 signal undo_requested
 signal editor_zoom_cycle_requested
 signal sound_toggle_requested
+signal tutorial_requested
 
 enum EditTool { PAINT = 0, ERASE = 1, PAN = 2 }
 
@@ -59,6 +60,9 @@ var _menu_popup: PanelContainer
 var _menu_theme_btn: Button
 var _menu_zoom_btn: Button
 var _sound_button: Button
+var _help_button: Button
+var _tutorial: Control
+var _click_cb: Callable
 var _sound_icon: Control
 var _menu_jump_lbl: Label
 var _is_mobile_layout := false
@@ -237,6 +241,7 @@ func is_modal_open() -> bool:
 		or _board_popup.visible
 		or _score_popup.visible
 		or _menu_popup.visible
+		or (_tutorial != null and _tutorial.visible)
 	)
 
 
@@ -261,6 +266,9 @@ func set_sound_muted(m: bool) -> void:
 
 # Every button built so far gets a click sound.
 func connect_click_sounds(cb: Callable) -> void:
+	_click_cb = cb
+	if _tutorial != null:
+		_tutorial.set("click_sound", cb)
 	var stack: Array[Node] = [self]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -268,6 +276,17 @@ func connect_click_sounds(cb: Callable) -> void:
 			(n as Button).pressed.connect(cb)
 		for c in n.get_children():
 			stack.append(c)
+
+
+func start_tutorial() -> void:
+	close_all_popups()
+	if _tutorial == null:
+		_tutorial = preload("res://scripts/tutorial.gd").new()
+		_tutorial.set("ui", self)
+		if _click_cb.is_valid():
+			_tutorial.set("click_sound", _click_cb)
+		add_child(_tutorial)
+	_tutorial.call("start")
 
 
 func get_bottom_bar_height() -> float:
@@ -311,7 +330,7 @@ func _set_mobile_layout(mobile: bool) -> void:
 		_save_button, _load_button, _publish_button, _browse_button,
 		_board_button, _theme_button, _zoom_button, _full_button,
 		_touch_toggle_button, _jump_lbl, _jump_slider, _jump_value_label,
-		_clear_dots_button,
+		_clear_dots_button, _help_button,
 	]
 	for ctrl in desktop_only:
 		if ctrl != null:
@@ -575,6 +594,15 @@ func _build_ui() -> void:
 	_clear_dots_button.add_theme_font_size_override("font_size", 15)
 	_clear_dots_button.pressed.connect(func(): clear_dots_requested.emit())
 	hbox.add_child(_clear_dots_button)
+
+	_help_button = Button.new()
+	_help_button.text = "Help"
+	_help_button.custom_minimum_size = Vector2(56, 34)
+	_help_button.focus_mode = Control.FOCUS_NONE
+	_help_button.add_theme_font_size_override("font_size", 15)
+	_help_button.pressed.connect(func(): tutorial_requested.emit())
+	hbox.add_child(_help_button)
+	hbox.move_child(_help_button, _mode_button.get_index() + 1)
 
 	# Coin counter label
 	_coin_label = Label.new()
@@ -1061,6 +1089,7 @@ func _build_popups() -> void:
 	menu_list.add_theme_constant_override("separation", 8)
 	menu_scroll.add_child(menu_list)
 
+	_add_menu_btn(menu_list, "How to Play", func(): _menu_popup.visible = false; tutorial_requested.emit())
 	_add_menu_btn(menu_list, "Browse Levels", func(): _menu_popup.visible = false; browse_requested.emit())
 	_add_menu_btn(menu_list, "Publish Level", func(): _menu_popup.visible = false; publish_menu_requested.emit())
 	_add_menu_btn(menu_list, "Leaderboard", func(): _menu_popup.visible = false; leaderboard_requested.emit(-1))
