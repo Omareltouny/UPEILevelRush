@@ -9,8 +9,6 @@ const WIN_ZOOM := Vector2(1.55, 1.55)
 const CINEMA_HOLD := 0.50
 const CINEMA_PAN := 1.40
 const EDIT_PAN_SPEED := 560.0
-const EDIT_ZOOM_MIN := 0.6
-const EDIT_ZOOM_MAX := 2.5
 
 var level: Level
 var ui: GameUI
@@ -45,11 +43,6 @@ var _mid_dragging := false
 var _pan_dragging := false
 var _edit_cam_pos := Vector2(640.0, 360.0)
 var _edit_zoom := 1.0
-# Two-finger pan / pinch zoom in the editor (works with any tool selected).
-var _touch_points: Dictionary = {}
-var _multi_touch := false
-var _pinch_last_dist := 0.0
-var _pinch_last_mid := Vector2.ZERO
 var _death_particles: CPUParticles2D
 var _confetti_particles: CPUParticles2D
 
@@ -208,71 +201,6 @@ func _process(delta: float) -> void:
 			camera.offset = Vector2.ZERO
 
 
-func _input(event: InputEvent) -> void:
-	if not is_edit_mode or ui.is_modal_open():
-		if not _touch_points.is_empty():
-			_touch_points.clear()
-			_multi_touch = false
-		return
-	if event is InputEventScreenTouch:
-		var te := event as InputEventScreenTouch
-		if te.pressed:
-			var vp_h := get_viewport().get_visible_rect().size.y
-			if te.position.y < ui.get_top_bar_height() or te.position.y > vp_h - ui.get_bottom_bar_height():
-				return
-			_touch_points[te.index] = te.position
-			_pinch_last_dist = 0.0
-			if _touch_points.size() >= 2 and not _multi_touch:
-				_begin_multi_touch()
-		elif _touch_points.has(te.index):
-			_touch_points.erase(te.index)
-			_pinch_last_dist = 0.0
-			if _touch_points.is_empty():
-				_multi_touch = false
-	elif event is InputEventScreenDrag:
-		var de := event as InputEventScreenDrag
-		if not _touch_points.has(de.index):
-			return
-		_touch_points[de.index] = de.position
-		if _multi_touch and _touch_points.size() >= 2:
-			_update_multi_touch()
-			get_viewport().set_input_as_handled()
-
-
-func _begin_multi_touch() -> void:
-	_multi_touch = true
-	# Second finger landed: cancel the one-finger paint stroke that just started.
-	if _left_dragging:
-		_left_dragging = false
-		level.undo()
-	_pan_dragging = false
-	_right_dragging = false
-
-
-func _update_multi_touch() -> void:
-	var keys := _touch_points.keys()
-	var a: Vector2 = _touch_points[keys[0]]
-	var b: Vector2 = _touch_points[keys[1]]
-	var mid := (a + b) * 0.5
-	var dist := a.distance_to(b)
-	if _pinch_last_dist > 0.0:
-		var vpc := get_viewport().get_visible_rect().size * 0.5
-		# Pan with the midpoint of both fingers.
-		_edit_cam_pos -= (mid - _pinch_last_mid) / _edit_zoom
-		# Pinch zoom, keeping the point under the fingers fixed.
-		if dist > 8.0:
-			var new_zoom := clampf(_edit_zoom * dist / _pinch_last_dist, EDIT_ZOOM_MIN, EDIT_ZOOM_MAX)
-			var world_focus := _edit_cam_pos + (mid - vpc) / _edit_zoom
-			_edit_zoom = new_zoom
-			_edit_cam_pos = world_focus - (mid - vpc) / _edit_zoom
-		_edit_cam_pos = _clamp_cam_pos(_edit_cam_pos, Vector2(_edit_zoom, _edit_zoom))
-		camera.zoom = Vector2(_edit_zoom, _edit_zoom)
-		camera.position = _edit_cam_pos
-		ui.set_editor_zoom_label(snappedf(_edit_zoom, 0.1))
-	_pinch_last_mid = mid
-	_pinch_last_dist = dist
-
-
 func _unhandled_input(event: InputEvent) -> void:
 	if ui.is_modal_open():
 		return
@@ -326,10 +254,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					_select_piece(11, Level.Tile.FLYER)
 
 	if not is_edit_mode:
-		return
-
-	# While two fingers are down, the emulated mouse from finger 1 must not paint.
-	if _multi_touch and (event is InputEventMouseButton or event is InputEventMouseMotion):
 		return
 
 	if event is InputEventMouseButton:
