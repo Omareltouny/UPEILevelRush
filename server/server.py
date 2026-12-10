@@ -376,6 +376,42 @@ setInterval(refresh, 3000);
 </html>"""
 
 
+# Serve gzip copies of the big game files (made by the Dockerfile at deploy
+# time). index.wasm drops from ~37.7 MB to ~9.4 MB, so phones load ~4x faster.
+_PRECOMPRESSED = (
+    ("index.wasm", "application/wasm"),
+    ("index.pck", "application/octet-stream"),
+    ("index.js", "application/javascript"),
+)
+
+
+def _precompressed_route(filename: str, media_type: str):
+    from fastapi import Request
+    from fastapi.responses import FileResponse, Response
+
+    async def handler(request: Request):
+        raw = os.path.join(WEB_DIR, filename)
+        gz = raw + ".gz"
+        use_gz = os.path.exists(gz) and "gzip" in request.headers.get("accept-encoding", "")
+        path = gz if use_gz else raw
+        if not os.path.exists(path):
+            raise HTTPException(status_code=404)
+        st = os.stat(path)
+        etag = '"%x-%x%s"' % (int(st.st_mtime), st.st_size, "-gz" if use_gz else "")
+        headers = {"ETag": etag, "Vary": "Accept-Encoding"}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        if use_gz:
+            headers["Content-Encoding"] = "gzip"
+        return FileResponse(path, media_type=media_type, headers=headers)
+
+    return handler
+
+
+for _name, _type in _PRECOMPRESSED:
+    app.add_api_route("/" + _name, _precompressed_route(_name, _type), methods=["GET", "HEAD"], include_in_schema=False)
+
+
 if os.path.isdir(WEB_DIR):
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
