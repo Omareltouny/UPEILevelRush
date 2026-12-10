@@ -129,6 +129,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_poll_html_text_box()
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
@@ -1046,11 +1047,65 @@ func _hook_phone_text_input(le: LineEdit, question: String) -> void:
 			return
 		le.accept_event()
 		le.release_focus()
-		var js := "window.prompt(%s, %s)" % [JSON.stringify(question), JSON.stringify(le.text)]
-		var answer: Variant = JavaScriptBridge.eval(js, true)
-		if answer != null:
-			le.text = str(answer).strip_edges().left(40)
+		_open_html_text_box(le, question)
 	)
+
+
+# A real web-page text box laid over the game. Tapping it opens the phone
+# keyboard (the game canvas itself can't). Polled in _process for the answer.
+const _ASK_JS := """
+if (!window.lrAsk) {
+  window.lrAsk = function (q, v) {
+    var old = document.getElementById('lr-ask'); if (old) old.remove();
+    window.lrAskState = 'open'; window.lrAskValue = '';
+    var o = document.createElement('div'); o.id = 'lr-ask';
+    o.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding-top:12vh;font-family:sans-serif;touch-action:manipulation;';
+    var b = document.createElement('div');
+    b.style.cssText = 'background:#151a2e;border:3px solid #29adff;border-radius:12px;padding:18px;width:86vw;max-width:440px;box-sizing:border-box;color:#fff;';
+    var l = document.createElement('div'); l.textContent = q;
+    l.style.cssText = 'font-size:22px;margin-bottom:6px;color:#ffec27;';
+    var h = document.createElement('div'); h.textContent = 'Tap the box below to type';
+    h.style.cssText = 'font-size:14px;margin-bottom:10px;color:#aab;';
+    var i = document.createElement('input'); i.type = 'text'; i.value = v || ''; i.maxLength = 40;
+    i.setAttribute('autocomplete', 'off'); i.setAttribute('autocapitalize', 'words');
+    i.style.cssText = 'width:100%;box-sizing:border-box;font-size:20px;padding:14px;border-radius:8px;border:2px solid #fff;background:#000;color:#fff;outline:none;';
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:12px;margin-top:16px;justify-content:flex-end;';
+    function mk(t, bg) { var x = document.createElement('button'); x.textContent = t;
+      x.style.cssText = 'font-size:20px;padding:12px 22px;border-radius:8px;border:0;color:#fff;background:' + bg + ';'; return x; }
+    var c = mk('Cancel', '#444'), k = mk('OK', '#00a83a');
+    function done(st) { window.lrAskValue = i.value; window.lrAskState = st; i.blur(); o.remove();
+      var cv = document.querySelector('canvas'); if (cv) cv.focus(); }
+    c.addEventListener('click', function () { done('cancel'); });
+    k.addEventListener('click', function () { done('done'); });
+    i.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') done('done'); });
+    i.addEventListener('keyup', function (e) { e.stopPropagation(); });
+    row.appendChild(c); row.appendChild(k);
+    b.appendChild(l); b.appendChild(h); b.appendChild(i); b.appendChild(row);
+    o.appendChild(b); document.body.appendChild(o);
+    setTimeout(function () { i.focus(); }, 60);
+  };
+}
+"""
+
+var _ask_target: LineEdit = null
+
+
+func _open_html_text_box(le: LineEdit, question: String) -> void:
+	JavaScriptBridge.eval(_ASK_JS, true)
+	JavaScriptBridge.eval("window.lrAsk(%s, %s)" % [JSON.stringify(question), JSON.stringify(le.text)], true)
+	_ask_target = le
+
+
+func _poll_html_text_box() -> void:
+	if _ask_target == null:
+		return
+	var st := str(JavaScriptBridge.eval("window.lrAskState || ''", true))
+	if st == "open":
+		return
+	if st == "done":
+		_ask_target.text = str(JavaScriptBridge.eval("window.lrAskValue || ''", true)).strip_edges().left(40)
+	_ask_target = null
 
 
 func _focus_text_input(le: LineEdit) -> void:

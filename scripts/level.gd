@@ -426,7 +426,7 @@ func build_physics_bodies() -> void:
 				Tile.MOVER:
 					var mover := MovingPlatform.new()
 					mover.name = "Mover_%d_%d" % [x, y]
-					mover.move_dir = -1.0 if x + 3 >= COLS else 1.0
+					mover.move_dir = -1.0 if x + 4 >= COLS else 1.0
 					mover.position = cell_origin + Vector2(TILE_SIZE * 0.5, 9.0)
 					_physics_container.add_child(mover)
 				Tile.ICE:
@@ -621,10 +621,10 @@ func _draw_tile(cell: Vector2i, tile: int, alpha: float, scale: float, squash: f
 			var body_col := Color(COL_MOVER_BODY, alpha)
 			var top_col := Color(COL_MOVER_TOP, alpha)
 			var plat_h := size * 0.56
-			draw_rect(Rect2(origin.x, origin.y, size, plat_h), body_col)
-			draw_rect(Rect2(origin.x, origin.y, size, plat_h * 0.32), top_col)
+			draw_rect(Rect2(origin.x - size, origin.y, size * 3.0, plat_h), body_col)
+			draw_rect(Rect2(origin.x - size, origin.y, size * 3.0, plat_h * 0.32), top_col)
 			if is_edit_mode:
-				var dir := -1.0 if cell.x + 3 >= COLS else 1.0
+				var dir := -1.0 if cell.x + 4 >= COLS else 1.0
 				var track_y := origin.y + plat_h * 0.5
 				var end_x := center.x + dir * (TILE_SIZE * 3.0)
 				draw_dashed_line(Vector2(center.x, track_y), Vector2(end_x, track_y), Color(COL_MOVER_TOP, 0.45 * alpha), 2.0, 5.0)
@@ -741,6 +741,7 @@ class CrumblePlatform extends StaticBody2D:
 
 class MovingPlatform extends AnimatableBody2D:
 	const RANGE_PX := 96.0 # 3 tiles
+	const WIDTH := TILE_SIZE * 3.0 # 3 tiles wide (was 1, narrower than the player)
 	const SPEED := 2.2
 
 	var move_dir := 1.0
@@ -752,7 +753,7 @@ class MovingPlatform extends AnimatableBody2D:
 		_start_pos = position
 		var col := CollisionShape2D.new()
 		var shape := RectangleShape2D.new()
-		shape.size = Vector2(TILE_SIZE, 18.0)
+		shape.size = Vector2(WIDTH, 18.0)
 		col.shape = shape
 		add_child(col)
 
@@ -762,10 +763,12 @@ class MovingPlatform extends AnimatableBody2D:
 		position.x = _start_pos.x + move_dir * RANGE_PX * t
 
 	func _draw() -> void:
-		var half_w := TILE_SIZE * 0.5
+		var half_w := WIDTH * 0.5
 		var half_h := 9.0
-		draw_rect(Rect2(-half_w, -half_h, TILE_SIZE, 18.0), COL_MOVER_BODY)
-		draw_rect(Rect2(-half_w, -half_h, TILE_SIZE, 6.0), COL_MOVER_TOP)
+		draw_rect(Rect2(-half_w, -half_h, WIDTH, 18.0), COL_MOVER_BODY)
+		draw_rect(Rect2(-half_w, -half_h, WIDTH, 6.0), COL_MOVER_TOP)
+		for bx in [-TILE_SIZE, 0.0, TILE_SIZE]:
+			draw_circle(Vector2(bx, 2.0), 2.0, COL_MOVER_TOP)
 
 
 class SwitchTile extends Area2D:
