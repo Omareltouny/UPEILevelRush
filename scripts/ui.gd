@@ -59,6 +59,28 @@ var _menu_theme_btn: Button
 var _menu_zoom_btn: Button
 var _menu_jump_lbl: Label
 var _is_mobile_layout := false
+var _mobile_bar_h := 56.0
+# Diagnostic switches: on the web build each new change is OFF unless the URL
+# has ?on=x,landscape,pinch . Desktop builds have everything on.
+var _features: Dictionary = {}
+var _features_read := false
+
+
+func feature_on(f: String) -> bool:
+	if not OS.has_feature("web"):
+		return true
+	if not _features_read:
+		_features_read = true
+		var q := str(JavaScriptBridge.eval("window.location.search", true))
+		var i := q.find("on=")
+		if i != -1:
+			var rest := q.substr(i + 3)
+			var amp := rest.find("&")
+			if amp != -1:
+				rest = rest.substr(0, amp)
+			for part in rest.split(","):
+				_features[part.strip_edges()] = true
+	return _features.has(f)
 var _last_scale_factor := 1.0
 
 var _save_popup: PanelContainer
@@ -186,8 +208,12 @@ func is_modal_open() -> bool:
 	)
 
 
+func get_bottom_bar_height() -> float:
+	return -_bottom_bar.offset_top if _bottom_bar.visible else 0.0
+
+
 func get_top_bar_height() -> float:
-	return 56.0 if _is_mobile_layout else float(BAR_HEIGHT)
+	return _mobile_bar_h if _is_mobile_layout else float(BAR_HEIGHT)
 
 
 func _apply_responsive_scale() -> void:
@@ -225,12 +251,29 @@ func _set_mobile_layout(mobile: bool) -> void:
 	_menu_button.visible = mobile
 
 	if mobile:
-		_top_bar.offset_bottom = 56
+		# Phone landscape (~844x390 CSS) is short on height: slim both bars.
+		var vp := get_viewport().get_visible_rect().size
+		var new_sizes := feature_on("landscape")
+		var landscape := new_sizes and vp.x > vp.y
+		_mobile_bar_h = 48.0 if landscape else 56.0
+		var btn_h := 38.0 if landscape else 44.0
+		var pal_h := 36.0 if landscape else 46.0
+		_top_bar.offset_bottom = _mobile_bar_h
+		if new_sizes:
+			_bottom_bar.offset_top = -(pal_h + (12.0 if landscape else 28.0))
+			_palette_container.custom_minimum_size = Vector2(0, pal_h)
+			_pal_scroll.custom_minimum_size = Vector2(0, pal_h)
+			for pc in _palette_container.get_children():
+				var pcb := pc as Button
+				if pcb == null:
+					continue
+				var w := 44.0 if pcb.text.length() == 1 else (76.0 if landscape else 84.0)
+				pcb.custom_minimum_size = Vector2(w, pal_h)
 		_mode_button.text = "PLAY" if _mode_button.text.begins_with("PLAY") else "EDIT"
-		_mode_button.custom_minimum_size = Vector2(68, 44)
-		_tool_button.custom_minimum_size = Vector2(84, 44)
-		_undo_button.custom_minimum_size = Vector2(56, 44)
-		_menu_button.custom_minimum_size = Vector2(64, 44)
+		_mode_button.custom_minimum_size = Vector2(68, btn_h)
+		_tool_button.custom_minimum_size = Vector2(84, btn_h)
+		_undo_button.custom_minimum_size = Vector2(56, btn_h)
+		_menu_button.custom_minimum_size = Vector2(64, btn_h)
 		_coin_label.custom_minimum_size = Vector2(40, 0)
 		_timer_label.custom_minimum_size = Vector2(66, 0)
 		_timer_label.add_theme_font_size_override("font_size", 15)
@@ -242,6 +285,9 @@ func _set_mobile_layout(mobile: bool) -> void:
 			_pal_scroll.offset_right = -8
 			_pal_scroll.offset_top = 8
 			_pal_scroll.offset_bottom = -8
+		if new_sizes:
+			_pal_scroll.offset_top = 6 if landscape else 8
+			_pal_scroll.offset_bottom = -6 if landscape else -8
 		_bottom_bar.visible = _mode_button.text == "PLAY"
 	else:
 		_top_bar.offset_bottom = BAR_HEIGHT
@@ -250,6 +296,13 @@ func _set_mobile_layout(mobile: bool) -> void:
 		_tool_button.custom_minimum_size = Vector2(88, 36)
 		_undo_button.custom_minimum_size = Vector2(56, 36)
 		_coin_label.custom_minimum_size = Vector2(88, 0)
+		if feature_on("landscape"):
+			_palette_container.custom_minimum_size = Vector2(0, 46)
+			_pal_scroll.custom_minimum_size = Vector2(0, 48)
+			for pc in _palette_container.get_children():
+				var pcb := pc as Button
+				if pcb != null:
+					pcb.custom_minimum_size = Vector2(44.0 if pcb.text.length() == 1 else 84.0, 46.0 if pcb.text.length() > 1 else 42.0)
 		_timer_label.custom_minimum_size = Vector2(94, 0)
 		_timer_label.add_theme_font_size_override("font_size", 19)
 		_coin_label.add_theme_font_size_override("font_size", 16)
@@ -706,6 +759,7 @@ func _build_popups() -> void:
 	load_title.add_theme_font_size_override("font_size", 22)
 	load_title.add_theme_color_override("font_color", Color.WHITE)
 	load_vbox.add_child(load_title)
+	_add_close_header(load_vbox, load_title, _load_popup)
 
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(360, 260)
@@ -716,12 +770,8 @@ func _build_popups() -> void:
 	_load_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_load_list.add_theme_constant_override("separation", 8)
 	scroll.add_child(_load_list)
+	_add_bottom_close(load_vbox, _load_popup)
 
-	var cancel_load := Button.new()
-	cancel_load.text = "Close"
-	cancel_load.add_theme_font_size_override("font_size", 20)
-	cancel_load.pressed.connect(func(): _load_popup.visible = false)
-	load_vbox.add_child(cancel_load)
 
 	# Publish Popup
 	_publish_popup = PanelContainer.new()
@@ -794,6 +844,7 @@ func _build_popups() -> void:
 	br_title.add_theme_font_size_override("font_size", 22)
 	br_title.add_theme_color_override("font_color", Color.WHITE)
 	br_vbox.add_child(br_title)
+	_add_close_header(br_vbox, br_title, _browse_popup)
 
 	var br_scroll := ScrollContainer.new()
 	br_scroll.custom_minimum_size = Vector2(390, 300)
@@ -804,12 +855,8 @@ func _build_popups() -> void:
 	_browse_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_browse_list.add_theme_constant_override("separation", 8)
 	br_scroll.add_child(_browse_list)
+	_add_bottom_close(br_vbox, _browse_popup)
 
-	var close_br := Button.new()
-	close_br.text = "Close"
-	close_br.add_theme_font_size_override("font_size", 20)
-	close_br.pressed.connect(func(): _browse_popup.visible = false)
-	br_vbox.add_child(close_br)
 
 	# Leaderboard Popup
 	_board_popup = PanelContainer.new()
@@ -831,6 +878,7 @@ func _build_popups() -> void:
 	_board_title_label.add_theme_font_size_override("font_size", 22)
 	_board_title_label.add_theme_color_override("font_color", Color("#ffec27"))
 	bd_vbox.add_child(_board_title_label)
+	_add_close_header(bd_vbox, _board_title_label, _board_popup)
 
 	var bd_scroll := ScrollContainer.new()
 	bd_scroll.custom_minimum_size = Vector2(380, 280)
@@ -841,12 +889,8 @@ func _build_popups() -> void:
 	_board_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_board_list.add_theme_constant_override("separation", 6)
 	bd_scroll.add_child(_board_list)
+	_add_bottom_close(bd_vbox, _board_popup)
 
-	var close_bd := Button.new()
-	close_bd.text = "Close"
-	close_bd.add_theme_font_size_override("font_size", 20)
-	close_bd.pressed.connect(func(): _board_popup.visible = false)
-	bd_vbox.add_child(close_bd)
 
 	# Submit Score Name Popup
 	_score_popup = PanelContainer.new()
@@ -979,6 +1023,38 @@ func _build_popups() -> void:
 
 	_add_menu_btn(menu_list, "Clear Death Dots", func(): _menu_popup.visible = false; clear_dots_requested.emit())
 	_add_menu_btn(menu_list, "Fullscreen", func(): _menu_popup.visible = false; _on_fullscreen_pressed())
+
+
+func _add_bottom_close(vbox: VBoxContainer, popup: Control) -> void:
+	# Original layout: a Close button under the list.
+	if feature_on("x"):
+		return
+	var b := Button.new()
+	b.text = "Close"
+	b.add_theme_font_size_override("font_size", 20)
+	b.pressed.connect(func(): popup.visible = false)
+	vbox.add_child(b)
+
+
+func _add_close_header(vbox: VBoxContainer, title: Label, popup: Control) -> void:
+	# Wraps an already-added title label in a header row with a top-right X.
+	if not feature_on("x"):
+		return
+	var hdr := HBoxContainer.new()
+	var idx := title.get_index()
+	vbox.remove_child(title)
+	vbox.add_child(hdr)
+	vbox.move_child(hdr, idx)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.clip_text = true
+	hdr.add_child(title)
+	var x_btn := Button.new()
+	x_btn.text = "X"
+	x_btn.custom_minimum_size = Vector2(44, 40)
+	x_btn.focus_mode = Control.FOCUS_NONE
+	x_btn.add_theme_font_size_override("font_size", 18)
+	x_btn.pressed.connect(func(): popup.visible = false)
+	hdr.add_child(x_btn)
 
 
 func _add_menu_btn(parent: VBoxContainer, txt: String, cb: Callable) -> Button:
