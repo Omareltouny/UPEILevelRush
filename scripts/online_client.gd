@@ -1,0 +1,120 @@
+extends Node
+class_name OnlineClient
+
+const DEFAULT_SERVER_URL := "http://127.0.0.1:8000"
+
+signal levels_fetched(levels: Array)
+signal level_loaded(level_info: Dictionary)
+signal level_published(ok: bool, info: Dictionary)
+signal scores_fetched(level_id: int, scores: Array)
+signal score_submitted(level_id: int, scores: Array)
+signal request_failed(message: String)
+
+var server_url := DEFAULT_SERVER_URL
+
+
+func _ready() -> void:
+	if OS.has_feature("web"):
+		var origin: Variant = JavaScriptBridge.eval("window.location.origin", true)
+		if origin is String and not origin.is_empty() and not origin.begins_with("file:"):
+			server_url = origin.trim_suffix("/")
+	elif not OS.has_feature("editor"):
+		var exe_cfg := OS.get_executable_path().get_base_dir().path_join("server_url.txt")
+		if FileAccess.file_exists(exe_cfg):
+			var ef := FileAccess.open(exe_cfg, FileAccess.READ)
+			if ef != null:
+				var url := ef.get_as_text().strip_edges()
+				ef.close()
+				if not url.is_empty():
+					server_url = url.trim_suffix("/")
+	if FileAccess.file_exists("user://server_url.txt"):
+		var f := FileAccess.open("user://server_url.txt", FileAccess.READ)
+		if f != null:
+			var custom := f.get_as_text().strip_edges()
+			f.close()
+			if not custom.is_empty():
+				server_url = custom.trim_suffix("/")
+
+
+func fetch_levels() -> void:
+	_send_json_request(HTTPClient.METHOD_GET, "/levels", {}, func(ok: bool, data: Variant):
+		if ok and data is Dictionary:
+			levels_fetched.emit(data.get("levels", []))
+		else:
+			request_failed.emit("Could not reach community server")
+	)
+
+
+func fetch_level(level_id: int) -> void:
+	_send_json_request(HTTPClient.METHOD_GET, "/levels/%d" % level_id, {}, func(ok: bool, data: Variant):
+		if ok and data is Dictionary:
+			level_loaded.emit(data)
+		else:
+			request_failed.emit("Failed to load online level")
+	)
+
+
+func publish_level(title: String, author: String, theme: int, coin_count: int, level_data: Dictionary) -> void:
+	var payload := {
+		"title": title,
+		"author": author,
+		"theme": theme,
+		"coin_count": coin_count,
+		"data": level_data,
+	}
+	_send_json_request(HTTPClient.METHOD_POST, "/levels", payload, func(ok: bool, data: Variant):
+		if ok and data is Dictionary:
+			level_published.emit(true, data)
+		else:
+			level_published.emit(false, {})
+	)
+
+
+func fetch_scores(level_id: int) -> void:
+	_send_json_request(HTTPClient.METHOD_GET, "/levels/%d/scores" % level_id, {}, func(ok: bool, data: Variant):
+		if ok and data is Dictionary:
+			scores_fetched.emit(level_id, data.get("scores", []))
+		else:
+			request_failed.emit("Could not load leaderboard")
+	)
+
+
+func submit_score(level_id: int, player_name: String, raw_time: float, coins: int, total_coins: int, net_time: float) -> void:
+	var payload := {
+		"player": player_name,
+		"raw_time": raw_time,
+		"coins": coins,
+		"total_coins": total_coins,
+		"net_time": net_time,
+	}
+	_send_json_request(HTTPClient.METHOD_POST, "/levels/%d/scores" % level_id, payload, func(ok: bool, data: Variant):
+		if ok and data is Dictionary:
+			score_submitted.emit(level_id, data.get("scores", []))
+		else:
+			request_failed.emit("Could not submit score")
+	)
+
+
+func _send_json_request(method: HTTPClient.Method, path: String, payload: Dictionary, callback: Callable) -> void:
+	var req := HTTPRequest.new()
+	req.timeout = 8.0
+	add_child(req)
+	req.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray):
+		req.queue_free()
+		if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
+			callback.call(false, null)
+			return
+		var text := body.get_string_from_utf8()
+		var parsed: Variant = JSON.parse_string(text)
+		callback.call(true, parsed)
+	)
+	var url := server_url + path
+	var headers := PackedStringArray(["Content-Type: application/json"])
+	var err := OK
+	if method == HTTPClient.METHOD_GET:
+		err = req.request(url, headers, HTTPClient.METHOD_GET)
+	else:
+		err = req.request(url, headers, method, JSON.stringify(payload))
+	if err != OK:
+		req.queue_free()
+		callback.call(false, null)
