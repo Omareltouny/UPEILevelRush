@@ -98,3 +98,8 @@
 - **Ranking:** `GET /sessions/{code}/standings` = sum of a team's best net time on every *rival* level of the session; an unbeaten rival level counts `max(60 s, slowest clear + 10 s)`; lowest total wins. Projector: `/display?session=CODE` (asks for a code if missing; names are HTML-escaped). Page lives in `server/display.html`.
 - **Teaching (Mario 4-step / Kishotenketsu):** `scripts/lessons.gd` builds two example levels (Springs, Enemies) in 4 zones of 30 tiles with captions; Menu > Example Level. Menu > 4-Step Guide toggles the zone overlay for any level; in play a banner announces each step. Both examples verified beatable by a bot at the default 3-tile jump.
 - Menu button is now visible on desktop too (lessons/guide live there).
+
+## 8. Design budget (added 2026-12-10)
+- Every level has `Level.BUDGET = 100` points; costs in `Level.TILE_COST` (Spikes 2, Spring 4, Crumble 2, Mover 6, Ice 1, Switch 4, Gate 2, Walker 7, Flyer 15; Ground/Flag/Start/Coin free, coins still max 3). `place_tile` refuses tiles the budget can't cover (`budget_exceeded`), swaps to cheaper tiles are always allowed, Undo/erase refund. Palette shows costs + "Budget N left"; unaffordable tiles fade. Publishing an over-budget level is blocked (client side only; server does not check).
+- Example levels fit the budget: Springs 50, Enemies 94, Final Test 78. The built-in demo level uses 87.
+- Menu > New Empty Level: floor + Start + Flag, 0 points used (Undo restores the previous level).

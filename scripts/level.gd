@@ -26,6 +26,37 @@ enum Tile {
 
 const MAX_COINS := 3
 
+# Design budget: every tile costs points from one budget per level, so teams
+# must choose (two Flyers, or springs + Walkers?). Tune numbers here.
+const BUDGET := 100
+const TILE_COST := {
+	Tile.SPIKES: 2,
+	Tile.SPRING: 4,
+	Tile.CRUMBLE: 2,
+	Tile.MOVER: 6,
+	Tile.ICE: 1,
+	Tile.SWITCH: 4,
+	Tile.GATE: 2,
+	Tile.WALKER: 7,
+	Tile.FLYER: 15,
+}
+
+
+static func cost_of(tile_type: int) -> int:
+	return int(TILE_COST.get(tile_type, 0))
+
+
+func budget_used() -> int:
+	var total := 0
+	for row in grid:
+		for v in row:
+			total += cost_of(int(v))
+	return total
+
+
+func emit_budget() -> void:
+	budget_changed.emit(budget_used(), BUDGET)
+
 enum LevelTheme {
 	MEADOW = 0,
 	ICE_CAVE = 1,
@@ -36,6 +67,8 @@ const THEME_NAMES := ["Meadow", "Ice Cave", "Factory"]
 
 signal coin_collected
 signal max_coins_reached
+signal budget_exceeded(tile_type: int, cost: int, left: int)
+signal budget_changed(used: int, budget: int)
 
 const PREMADE_MAP := [
 	"........................................",
@@ -211,6 +244,27 @@ func load_premade_level() -> void:
 	grid[13][106] = Tile.COIN
 	grid[15][115] = Tile.FLAG
 	queue_redraw()
+	emit_budget()
+
+
+# A blank canvas for building: flat floor, Start on the left, Flag on the
+# right. Uses none of the design budget.
+func load_empty_level() -> void:
+	grid.clear()
+	for y in range(ROWS):
+		var row: Array[int] = []
+		for x in range(COLS):
+			row.append(Tile.GROUND if y >= 17 else Tile.EMPTY)
+		grid.append(row)
+	start_cell = Vector2i(3, 16)
+	grid[16][3] = Tile.START
+	grid[16][COLS - 5] = Tile.FLAG
+	guide_captions = []
+	death_dots.clear()
+	tile_pops.clear()
+	spring_squashes.clear()
+	queue_redraw()
+	emit_budget()
 
 
 func set_theme(theme_idx: int) -> void:
@@ -254,6 +308,7 @@ func load_from_dict(data: Dictionary) -> float:
 	tile_pops.clear()
 	spring_squashes.clear()
 	queue_redraw()
+	emit_budget()
 	return float(data.get("jump_tiles", 3.0))
 
 
@@ -297,6 +352,7 @@ func undo() -> bool:
 	grid = _undo_stack.pop_back()
 	tile_pops.clear()
 	queue_redraw()
+	emit_budget()
 	return true
 
 
@@ -321,6 +377,13 @@ func place_tile(cell: Vector2i, tile_type: int) -> void:
 		max_coins_reached.emit()
 		return
 
+	var extra := cost_of(tile_type) - cost_of(grid[cell.y][cell.x])
+	if extra > 0:
+		var left := BUDGET - budget_used()
+		if extra > left:
+			budget_exceeded.emit(tile_type, cost_of(tile_type), left)
+			return
+
 	# Only one flag may exist at a time
 	if tile_type == Tile.FLAG:
 		for y in range(ROWS):
@@ -334,6 +397,7 @@ func place_tile(cell: Vector2i, tile_type: int) -> void:
 	else:
 		tile_pops.erase(cell)
 	queue_redraw()
+	emit_budget()
 
 
 func erase_tile(cell: Vector2i) -> void:

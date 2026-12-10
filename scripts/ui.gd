@@ -25,6 +25,7 @@ signal tutorial_requested
 signal join_submitted(team: String, code: String)
 signal join_requested
 signal guide_toggle_requested
+signal new_level_requested
 signal lesson_requested(lesson_name: String)
 
 enum EditTool { PAINT = 0, ERASE = 1, PAN = 2 }
@@ -33,6 +34,7 @@ const BAR_HEIGHT := 92
 const FONT_SIZE := 20
 
 var _palette_buttons: Array[Button] = []
+var _budget_label: Label
 var _mode_button: Button
 var _jump_slider: HSlider
 var _jump_value_label: Label
@@ -667,6 +669,16 @@ func _build_ui() -> void:
 	_palette_container.add_theme_constant_override("separation", 6)
 	_pal_scroll.add_child(_palette_container)
 
+	# Budget counter at the start of the palette
+	_budget_label = Label.new()
+	_budget_label.custom_minimum_size = Vector2(78, 0)
+	_budget_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_budget_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_budget_label.add_theme_font_size_override("font_size", 14)
+	_budget_label.add_theme_color_override("font_color", Color("#ffec27"))
+	_budget_label.text = "Budget\n100"
+	_palette_container.add_child(_budget_label)
+
 	var pieces := [
 		["Ground", Level.Tile.GROUND, Color("#7e9c3a")],
 		["Spikes", Level.Tile.SPIKES, Color("#c2c3c7")],
@@ -685,7 +697,11 @@ func _build_ui() -> void:
 	for i in range(pieces.size()):
 		var info: Array = pieces[i]
 		var btn := Button.new()
-		btn.text = info[0]
+		var cost := Level.cost_of(info[1])
+		btn.text = info[0] if cost == 0 else "%s %d" % [info[0], cost]
+		btn.set_meta("tile", info[1])
+		btn.set_meta("cost", cost)
+		btn.tooltip_text = "%s: costs %d of your %d budget points" % [info[0], cost, Level.BUDGET] if cost > 0 else "%s: free" % info[0]
 		btn.custom_minimum_size = Vector2(84, 46)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1185,6 +1201,7 @@ func _build_popups() -> void:
 
 	_add_menu_btn(menu_list, "How to Play", func(): _menu_popup.visible = false; tutorial_requested.emit())
 	_add_menu_btn(menu_list, "Team & Session", func(): _menu_popup.visible = false; join_requested.emit())
+	_add_menu_btn(menu_list, "New Empty Level", func(): _menu_popup.visible = false; new_level_requested.emit())
 	_guide_menu_btn = _add_menu_btn(menu_list, "4-Step Guide: OFF", func(): _menu_popup.visible = false; guide_toggle_requested.emit())
 	_add_menu_btn(menu_list, "Example Level: Springs", func(): _menu_popup.visible = false; lesson_requested.emit("Springs"))
 	_add_menu_btn(menu_list, "Example Level: Enemies", func(): _menu_popup.visible = false; lesson_requested.emit("Enemies"))
@@ -1615,6 +1632,17 @@ func _update_jump_label(val: float) -> void:
 	_jump_value_label.text = txt
 	if _menu_jump_lbl != null:
 		_menu_jump_lbl.text = "Jump: %s" % txt
+
+
+# Points left from the design budget; unaffordable tiles fade out.
+func set_budget(used: int, budget: int) -> void:
+	var left := budget - used
+	if _budget_label != null:
+		_budget_label.text = "Budget\n%d left" % left
+		_budget_label.add_theme_color_override("font_color", Color("#ffec27") if left > 10 else Color("#ff004d"))
+	for b in _palette_buttons:
+		var c: int = b.get_meta("cost", 0)
+		b.modulate.a = 0.38 if c > left else 1.0
 
 
 func set_selected_piece(index: int) -> void:

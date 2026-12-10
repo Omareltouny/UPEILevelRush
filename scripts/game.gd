@@ -34,6 +34,7 @@ var team_name := ""
 var session_code := ""
 var _after_join: Callable
 var _guide_zone := -1
+var _budget_warned := false # one warning per drag, not one per tile
 var _pending_score_data: Dictionary = {}
 var _unlocked_achievements: Dictionary = {}
 
@@ -125,6 +126,18 @@ func _ready() -> void:
 		ui.show_toast("4-Step Guide %s" % ("ON" if level.guide_on else "OFF"))
 	)
 	ui.lesson_requested.connect(_on_lesson_requested)
+	ui.new_level_requested.connect(func():
+		if not is_edit_mode:
+			_enter_edit_mode()
+		level.push_undo() # Undo brings the old level back
+		level.load_empty_level()
+		current_level_name = "New Level"
+		current_online_level_id = -1
+		is_verified_clear = false
+		ui.set_coin_count(0, 0)
+		_focus_edit_cam_on_start()
+		ui.show_toast("New level: 100 budget points to spend. (Undo brings the old one back)")
+	)
 	_load_team()
 	online.level_loaded.connect(_on_online_level_loaded)
 	online.level_published.connect(_on_online_level_published)
@@ -132,6 +145,14 @@ func _ready() -> void:
 	online.score_submitted.connect(func(_lid: int, scores: Array): ui.show_leaderboard_popup(current_level_name, scores))
 	online.request_failed.connect(func(msg: String): ui.show_toast(msg))
 	level.coin_collected.connect(_on_coin_collected)
+	level.budget_changed.connect(func(used: int, budget: int): ui.set_budget(used, budget))
+	level.budget_exceeded.connect(func(_t: int, cost: int, left: int):
+		if not _budget_warned:
+			_budget_warned = true
+			ui.show_toast("Over budget: that costs %d, you have %d left. Erase something first!" % [cost, left])
+			juice.event("deny")
+	)
+	level.emit_budget()
 	level.max_coins_reached.connect(func():
 		ui.show_toast("Max 3 coins per level!")
 		juice.event("deny")
@@ -398,6 +419,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					level.push_undo()
 					_left_dragging = true
+					_budget_warned = false
 					_apply_edit_at_mouse(false)
 			else:
 				_left_dragging = false
@@ -900,6 +922,9 @@ func _require_team(then: Callable) -> bool:
 func _on_publish_menu() -> void:
 	if not is_verified_clear:
 		ui.show_toast("Beat your level once before publishing!")
+		return
+	if level.budget_used() > Level.BUDGET:
+		ui.show_toast("This level is over the %d-point budget. Erase some tiles first." % Level.BUDGET)
 		return
 	if not _require_team(_on_publish_menu):
 		return
