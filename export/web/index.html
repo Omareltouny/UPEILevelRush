@@ -92,7 +92,7 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-
+<style>#lr-diag{position:fixed;left:0;right:0;top:0;z-index:99998;font:15px sans-serif;color:#fff;background:#8a1028;padding:10px 12px;display:none}</style><script>(function(){var K='lr_stage',prev=null;try{prev=localStorage.getItem(K)}catch(e){}var dbg=/[?&]debug/.test(location.search);function show(m){var d=document.getElementById('lr-diag');if(!d){d=document.createElement('div');d.id='lr-diag';(document.body||document.documentElement).appendChild(d)}d.style.display='block';d.textContent=m}function hide(){var d=document.getElementById('lr-diag');if(d)d.style.display='none'}window.lrStage=function(s){try{localStorage.setItem(K,s+' at '+new Date().toLocaleTimeString())}catch(e){}if(dbg)show('Loading stage: '+s);if(s==='ok'&&!dbg)setTimeout(hide,4000)};var crashed=prev&&prev.indexOf('ok')!==0;window.addEventListener('DOMContentLoaded',function(){if(crashed)show('The last visit stopped while: '+prev+'. If the screen goes white again, close some browser tabs and reload.')});window.lrStage('page loaded');window.addEventListener('error',function(e){show('Error: '+(e.message||e)+' ('+(e.filename||'')+':'+(e.lineno||'')+')')});window.addEventListener('unhandledrejection',function(e){var r=e.reason;show('Error: '+(r&&(r.message||r)))});var iv=setInterval(function(){var E=window.Engine;if(E&&E.prototype&&E.prototype.startGame&&!E.prototype._lrw){clearInterval(iv);var o=E.prototype.startGame;E.prototype._lrw=1;E.prototype.startGame=function(c){window.lrStage('downloading and starting the game engine');var p=o.call(this,c);if(p&&p.then){p.then(function(){window.lrStage('engine started, loading the level')},function(err){show('The game engine failed to start: '+(err&&err.message||err))})}return p}}},20)})();</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":166052,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":166356,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

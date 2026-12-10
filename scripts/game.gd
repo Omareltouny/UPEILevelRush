@@ -120,6 +120,12 @@ func _ready() -> void:
 
 	_pinch_enabled = ui.feature_on("pinch")
 	_load_achievements()
+	# Tell the page's load reporter how far we got (see export_presets head_include).
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.lrStage && window.lrStage('game started')", true)
+		get_tree().create_timer(8.0, true, false, true).timeout.connect(func():
+			JavaScriptBridge.eval("window.lrStage && window.lrStage('ok')", true)
+		)
 	_enter_edit_mode()
 	_focus_edit_cam_on_start()
 
