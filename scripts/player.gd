@@ -229,6 +229,11 @@ func _trigger_death() -> void:
 
 
 func _draw() -> void:
+	var fx: bool = Engine.get_meta("lr_fx", true)
+	if not fx:
+		_sx = 1.0
+		_sy = 1.0
+		_trail.clear()
 	# Speed trail: fading ghosts at recent positions
 	for i in range(_trail.size() - 1, 0, -1):
 		var gp: Vector2 = _trail[i]

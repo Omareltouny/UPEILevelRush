@@ -417,7 +417,8 @@ func build_physics_bodies() -> void:
 					var col := CollisionShape2D.new()
 					col.shape = flag_shape
 					area.add_child(col)
-					area.add_child(FlagGlow.new())
+					if Engine.get_meta("lr_fx", true):
+						area.add_child(FlagGlow.new())
 					_physics_container.add_child(area)
 				Tile.CRUMBLE:
 					var crumble := CrumblePlatform.new()
@@ -866,12 +867,14 @@ class CoinTile extends Area2D:
 			return
 		var bob := sin(_time * 4.5) * 2.5
 		var pulse := 0.5 + 0.5 * sin(_time * 3.0)
-		draw_circle(Vector2(0.0, bob), 17.0 + pulse * 3.0, Color(COL_COIN, 0.10 + pulse * 0.08))
-		draw_circle(Vector2(0.0, bob), 13.5, Color(COL_COIN, 0.22))
+		var fx: bool = Engine.get_meta("lr_fx", true)
+		if fx:
+			draw_circle(Vector2(0.0, bob), 17.0 + pulse * 3.0, Color(COL_COIN, 0.10 + pulse * 0.08))
+			draw_circle(Vector2(0.0, bob), 13.5, Color(COL_COIN, 0.22))
 		draw_circle(Vector2(0.0, bob), 11.0, COL_COIN)
 		# glint
 		var gx := fmod(_time * 0.8, 1.6) * 20.0 - 10.0
-		if absf(gx) < 8.0:
+		if fx and absf(gx) < 8.0:
 			draw_line(Vector2(gx - 2.0, bob + 6.0), Vector2(gx + 2.0, bob - 6.0), Color(1, 1, 1, 0.7), 2.0)
 		draw_arc(Vector2(0.0, bob), 7.0, 0.0, TAU, 16, COL_COIN_RIM, 2.0)
 

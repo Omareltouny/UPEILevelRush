@@ -12,11 +12,15 @@ extends Node
 const SFX_RATE := 22050
 const MUSIC_RATE := 16000
 const SETTINGS_PATH := "user://settings.json"
-const MUSIC_DB := -11.0
+const MUSIC_DB := -19.0 # quieter: was -11
 const FRAME_BUDGET_USEC := 4000
 
 var game: Node = null # set by game.gd
 var muted := false
+# Parts that can be switched off (iPhone diagnosis, see GameUI.juice_on)
+var en_music := true
+var en_sfx := true
+var en_fx := true
 
 var _sfx: Dictionary = {}
 var _sfx_queue: Array = []
@@ -43,8 +47,15 @@ func _ready() -> void:
 	_music.volume_db = MUSIC_DB
 	add_child(_music)
 	_load_settings()
-	_sfx_queue = _sfx_defs().keys()
-	_start_music_job(_want_theme)
+	if game != null and game.get("ui") != null:
+		en_music = game.ui.juice_on("music")
+		en_sfx = game.ui.juice_on("sfx")
+		en_fx = game.ui.juice_on("fx")
+	Engine.set_meta("lr_fx", en_fx)
+	if en_sfx:
+		_sfx_queue = _sfx_defs().keys()
+	if en_music:
+		_start_music_job(_want_theme)
 
 
 func attach_flash(parent: Node) -> void:
@@ -71,7 +82,7 @@ func _process(delta: float) -> void:
 		_music.volume_db = lerpf(_music.volume_db, MUSIC_DB, minf(1.0, real_dt * 2.0))
 
 	# Follow the level's theme, however it changed (button, loaded level...).
-	if game != null and game.level != null and game.level.current_theme != _want_theme:
+	if en_music and game != null and game.level != null and game.level.current_theme != _want_theme:
 		set_theme_music(game.level.current_theme)
 
 	var t0 := Time.get_ticks_usec()
@@ -167,6 +178,8 @@ func event(name: String, pos: Vector2 = Vector2.INF, strength: float = 1.0) -> v
 
 
 func play(key: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
+	if not en_sfx:
+		return
 	if not _sfx.has(key):
 		_sfx[key] = _build_sfx(key)
 	var p := _players[_next_player]
@@ -178,18 +191,22 @@ func play(key: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 
 
 func hitstop(sec: float) -> void:
+	if not en_fx:
+		return
 	Engine.time_scale = 0.05
 	_hitstop_until = maxi(_hitstop_until, Time.get_ticks_msec() + int(sec * 1000.0))
 
 
 func flash(col: Color, alpha: float) -> void:
-	if _flash == null:
+	if _flash == null or not en_fx:
 		return
 	_flash.color = Color(col, alpha)
 	_flash_alpha = alpha
 
 
 func shake(strength: float, duration: float) -> void:
+	if not en_fx:
+		return
 	if game != null and game.has_method("add_shake"):
 		game.add_shake(strength, duration)
 
@@ -203,7 +220,7 @@ func _world_parent() -> Node2D:
 
 func _burst(pos: Vector2, amount: int, col: Color, speed: float, life: float, size: float, grav: Vector2, size_min: float) -> void:
 	var parent := _world_parent()
-	if parent == null or pos == Vector2.INF:
+	if parent == null or pos == Vector2.INF or not en_fx:
 		return
 	var p := CPUParticles2D.new()
 	p.one_shot = true
@@ -229,7 +246,7 @@ func _burst(pos: Vector2, amount: int, col: Color, speed: float, life: float, si
 
 func _dust(pos: Vector2, amount: int, speed: float) -> void:
 	var parent := _world_parent()
-	if parent == null or pos == Vector2.INF:
+	if parent == null or pos == Vector2.INF or not en_fx:
 		return
 	var p := CPUParticles2D.new()
 	p.one_shot = true
@@ -375,6 +392,8 @@ func _theme_song(theme: int) -> Dictionary:
 
 func set_theme_music(theme: int) -> void:
 	_want_theme = theme
+	if not en_music:
+		return
 	if _music_cache.has(theme):
 		_play_music(theme)
 	else:

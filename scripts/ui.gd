@@ -84,6 +84,28 @@ func feature_on(f: String) -> bool:
 			for part in rest.split(","):
 				_features[part.strip_edges()] = true
 	return _features.has(f)
+
+
+# Juice parts are on everywhere except iPhones/iPads, where each one stays off
+# until the URL turns it on (?on=music,sfx,fx,bar or ?on=all) while we find
+# which part crashes iPhone browsers.
+var _is_ios_cached := -1
+
+
+func is_ios_web() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	if _is_ios_cached == -1:
+		var js := "(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? 1 : 0"
+		_is_ios_cached = 1 if OS.has_feature("web_ios") or int(JavaScriptBridge.eval(js, true)) == 1 else 0
+	return _is_ios_cached == 1
+
+
+func juice_on(f: String) -> bool:
+	if not is_ios_web():
+		return true
+	feature_on("")
+	return _features.has(f) or _features.has("all")
 var _last_scale_factor := 1.0
 
 var _save_popup: PanelContainer
@@ -212,6 +234,19 @@ func is_modal_open() -> bool:
 	)
 
 
+func _build_sound_button(hbox: HBoxContainer) -> void:
+	_sound_button = Button.new()
+	_sound_button.custom_minimum_size = Vector2(44, 40)
+	_sound_button.focus_mode = Control.FOCUS_NONE
+	_sound_button.tooltip_text = "Sound on/off"
+	_sound_button.pressed.connect(func(): sound_toggle_requested.emit())
+	_sound_icon = SpeakerIcon.new()
+	_sound_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sound_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sound_button.add_child(_sound_icon)
+	hbox.add_child(_sound_button)
+
+
 func set_sound_muted(m: bool) -> void:
 	if _sound_icon != null:
 		_sound_icon.set("muted", m)
@@ -298,9 +333,10 @@ func _set_mobile_layout(mobile: bool) -> void:
 				pcb.custom_minimum_size = Vector2(w, pal_h)
 		_mode_button.text = "PLAY" if _mode_button.text.begins_with("PLAY") else "EDIT"
 		_mode_button.custom_minimum_size = Vector2(68, btn_h)
-		_tool_button.custom_minimum_size = Vector2(66, btn_h)
-		_undo_button.custom_minimum_size = Vector2(52, btn_h)
-		_menu_button.custom_minimum_size = Vector2(58, btn_h)
+		var slim := _sound_button != null
+		_tool_button.custom_minimum_size = Vector2(66 if slim else 84, btn_h)
+		_undo_button.custom_minimum_size = Vector2(52 if slim else 56, btn_h)
+		_menu_button.custom_minimum_size = Vector2(58 if slim else 64, btn_h)
 		_coin_label.custom_minimum_size = Vector2(40, 0)
 		_timer_label.custom_minimum_size = Vector2(66, 0)
 		_timer_label.add_theme_font_size_override("font_size", 15)
@@ -489,16 +525,9 @@ func _build_ui() -> void:
 	hbox.add_child(_menu_button)
 
 	# Speaker / mute button (drawn icon, no font glyph needed)
-	_sound_button = Button.new()
-	_sound_button.custom_minimum_size = Vector2(44, 40)
-	_sound_button.focus_mode = Control.FOCUS_NONE
-	_sound_button.tooltip_text = "Sound on/off"
-	_sound_button.pressed.connect(func(): sound_toggle_requested.emit())
-	_sound_icon = SpeakerIcon.new()
-	_sound_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_sound_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sound_button.add_child(_sound_icon)
-	hbox.add_child(_sound_button)
+	if juice_on("bar"):
+		_build_sound_button(hbox)
+
 
 	# Spacer
 	var spacer := Control.new()
@@ -1444,7 +1473,7 @@ func _update_tool_text() -> void:
 	var names := ["Paint", "Erase", "Pan"]
 	var n: String = names[_edit_tool]
 	# Phones drop the "Tool:" prefix so the top bar fits.
-	_tool_button.text = n if _is_mobile_layout else "Tool:" + n
+	_tool_button.text = n if (_is_mobile_layout and _sound_button != null) else "Tool:" + n
 
 
 func _on_fullscreen_pressed() -> void:
