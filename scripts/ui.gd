@@ -239,6 +239,8 @@ func _apply_responsive_scale() -> void:
 
 func _set_mobile_layout(mobile: bool) -> void:
 	_is_mobile_layout = mobile
+	_layout_touch_pads()
+	_layout_cleared_banner()
 	var desktop_only := [
 		_save_button, _load_button, _publish_button, _browse_button,
 		_board_button, _theme_button, _zoom_button, _full_button,
@@ -721,6 +723,7 @@ func _build_popups() -> void:
 		_confirm_save(txt)
 	)
 	save_vbox.add_child(_team_input)
+	_hook_phone_text_input(_team_input, "Team name")
 
 	var save_btns := HBoxContainer.new()
 	save_btns.add_theme_constant_override("separation", 12)
@@ -798,11 +801,13 @@ func _build_popups() -> void:
 	_pub_title_input.placeholder_text = "Level Title (e.g. Ice Gauntlet)"
 	_pub_title_input.add_theme_font_size_override("font_size", 20)
 	pub_vbox.add_child(_pub_title_input)
+	_hook_phone_text_input(_pub_title_input, "Level title")
 
 	_pub_author_input = LineEdit.new()
 	_pub_author_input.placeholder_text = "Your Name / Team"
 	_pub_author_input.add_theme_font_size_override("font_size", 20)
 	pub_vbox.add_child(_pub_author_input)
+	_hook_phone_text_input(_pub_author_input, "Your name / team")
 
 	var pub_btns := HBoxContainer.new()
 	pub_btns.add_theme_constant_override("separation", 12)
@@ -921,6 +926,7 @@ func _build_popups() -> void:
 		score_name_submitted.emit(txt)
 	)
 	sc_vbox.add_child(_score_name_input)
+	_hook_phone_text_input(_score_name_input, "Your name")
 
 	var sc_btns := HBoxContainer.new()
 	sc_btns.add_theme_constant_override("separation", 12)
@@ -988,8 +994,8 @@ func _build_popups() -> void:
 	_add_menu_btn(menu_list, "Leaderboard", func(): _menu_popup.visible = false; leaderboard_requested.emit(-1))
 	_add_menu_btn(menu_list, "Save Local", func(): _menu_popup.visible = false; _open_save_popup())
 	_add_menu_btn(menu_list, "Load Local", func(): _menu_popup.visible = false; load_menu_requested.emit())
-	_menu_theme_btn = _add_menu_btn(menu_list, "Theme: Meadow", func(): theme_cycle_requested.emit())
-	_menu_zoom_btn = _add_menu_btn(menu_list, "Zoom: 1x", func(): editor_zoom_cycle_requested.emit())
+	_menu_theme_btn = _add_menu_btn(menu_list, "Theme: Meadow", func(): _menu_popup.visible = false; theme_cycle_requested.emit())
+	_menu_zoom_btn = _add_menu_btn(menu_list, "Zoom: 1x", func(): _menu_popup.visible = false; editor_zoom_cycle_requested.emit())
 
 	var jump_row := HBoxContainer.new()
 	jump_row.add_theme_constant_override("separation", 8)
@@ -1023,6 +1029,33 @@ func _build_popups() -> void:
 
 	_add_menu_btn(menu_list, "Clear Death Dots", func(): _menu_popup.visible = false; clear_dots_requested.emit())
 	_add_menu_btn(menu_list, "Fullscreen", func(): _menu_popup.visible = false; _on_fullscreen_pressed())
+
+
+func _is_web_touch() -> bool:
+	return OS.has_feature("web") and (DisplayServer.is_touchscreen_available() or OS.has_feature("web_ios") or OS.has_feature("web_android"))
+
+
+# On phones, tapping a text box opens the browser's own text prompt (which
+# always brings up the phone keyboard) and copies the answer into the box.
+func _hook_phone_text_input(le: LineEdit, question: String) -> void:
+	le.gui_input.connect(func(ev: InputEvent):
+		if not _is_web_touch():
+			return
+		var mb := ev as InputEventMouseButton
+		if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		le.accept_event()
+		le.release_focus()
+		var js := "window.prompt(%s, %s)" % [JSON.stringify(question), JSON.stringify(le.text)]
+		var answer: Variant = JavaScriptBridge.eval(js, true)
+		if answer != null:
+			le.text = str(answer).strip_edges().left(40)
+	)
+
+
+func _focus_text_input(le: LineEdit) -> void:
+	if not _is_web_touch():
+		le.grab_focus()
 
 
 func _add_bottom_close(vbox: VBoxContainer, popup: Control) -> void:
@@ -1077,7 +1110,7 @@ func _open_save_popup() -> void:
 	_load_popup.visible = false
 	_save_popup.visible = true
 	_team_input.text = ""
-	_team_input.grab_focus()
+	_focus_text_input(_team_input)
 
 
 func _confirm_save(team_name: String) -> void:
@@ -1132,7 +1165,7 @@ func show_publish_popup(default_author: String) -> void:
 	_pub_title_input.text = ""
 	_pub_author_input.text = default_author
 	_publish_popup.visible = true
-	_pub_title_input.grab_focus()
+	_focus_text_input(_pub_title_input)
 
 
 func show_browse_popup(levels: Array) -> void:
@@ -1226,7 +1259,7 @@ func show_score_popup(summary: String, default_name: String) -> void:
 	_score_summary_label.text = summary
 	_score_name_input.text = default_name
 	_score_popup.visible = true
-	_score_name_input.grab_focus()
+	_focus_text_input(_score_name_input)
 
 
 func show_toast(msg: String) -> void:
@@ -1367,6 +1400,36 @@ func _build_touch_controls() -> void:
 	_pad_retry = _make_touch_pad(Control.PRESET_BOTTOM_RIGHT, Vector2(-132, -230), Vector2(104, 62), "RETRY", Color(1.0, 0.64, 0.0, 0.30))
 
 
+# Pads were a fixed 114 units, which is huge on a phone. Size them from the
+# visible screen instead (desktop keeps the original 114).
+func _layout_touch_pads() -> void:
+	if _pad_left == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var s := clampf(minf(vp.x * 0.17, vp.y * 0.26), 64.0, 114.0)
+	var k := s / 114.0
+	var m := 10.0 + 18.0 * k
+	var gap := 10.0 + 16.0 * k
+	_place_pad(_pad_left, Vector2(m, -(m + s)), Vector2(s, s), k)
+	_place_pad(_pad_right, Vector2(m + s + gap, -(m + s)), Vector2(s, s), k)
+	var jw := s * 1.09
+	var jh := s * 1.03
+	_place_pad(_pad_jump, Vector2(-(m + jw), -(m + jh)), Vector2(jw, jh), k)
+	var rw := s * 0.91
+	var rh := s * 0.54
+	_place_pad(_pad_retry, Vector2(-(m + rw), -(m + jh + gap + rh)), Vector2(rw, rh), k)
+
+
+func _place_pad(p: PanelContainer, off: Vector2, sz: Vector2, k: float) -> void:
+	p.offset_left = off.x
+	p.offset_top = off.y
+	p.offset_right = off.x + sz.x
+	p.offset_bottom = off.y + sz.y
+	var lbl := p.get_child(0) as Label
+	if lbl != null:
+		lbl.add_theme_font_size_override("font_size", int(maxf(16.0, 26.0 * k)))
+
+
 func _make_touch_pad(preset: Control.LayoutPreset, offset: Vector2, sz: Vector2, label_text: String, col: Color) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(preset)
@@ -1450,13 +1513,32 @@ func set_timer_seconds(sec: float) -> void:
 
 
 func show_cleared(raw_sec: float, coins: int, total_coins: int, net_sec: float) -> void:
-	_cleared_banner.text = "CLEARED!\nTime %s  |  Coins %d/%d  |  Net %s" % [
+	var narrow := get_viewport().get_visible_rect().size.x < 760.0
+	var sep := "\n" if narrow else "  |  "
+	_cleared_banner.text = "CLEARED!\nTime %s%sCoins %d/%d%sNet %s" % [
 		format_time(raw_sec),
+		sep,
 		coins,
 		total_coins,
+		sep,
 		format_time(net_sec),
 	]
+	_layout_cleared_banner()
 	_cleared_banner.visible = true
+
+
+func _layout_cleared_banner() -> void:
+	if _cleared_banner == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var half_w := minf(520.0, vp.x * 0.5 - 8.0)
+	var narrow := vp.x < 760.0
+	_cleared_banner.offset_left = -half_w
+	_cleared_banner.offset_right = half_w
+	_cleared_banner.offset_top = -130.0 if narrow else -90.0
+	_cleared_banner.offset_bottom = 130.0 if narrow else 90.0
+	_cleared_banner.add_theme_font_size_override("font_size", 34 if narrow else 52)
+	_cleared_banner.add_theme_constant_override("outline_size", 8 if narrow else 10)
 
 
 func hide_cleared() -> void:

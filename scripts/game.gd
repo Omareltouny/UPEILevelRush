@@ -523,6 +523,7 @@ func _on_undo_requested() -> void:
 
 func _on_editor_zoom_cycle() -> void:
 	if not is_edit_mode:
+		ui.show_toast("Zoom works while editing - tap EDIT first")
 		return
 	if is_equal_approx(_edit_zoom, 1.0):
 		_edit_zoom = 1.5
@@ -531,6 +532,7 @@ func _on_editor_zoom_cycle() -> void:
 	else:
 		_edit_zoom = 1.0
 	ui.set_editor_zoom_label(_edit_zoom)
+	ui.show_toast("Zoom: %sx" % str(_edit_zoom))
 	_edit_cam_pos = _clamp_cam_pos(_edit_cam_pos, Vector2(_edit_zoom, _edit_zoom))
 
 
@@ -570,12 +572,13 @@ func _on_clear_dots() -> void:
 
 
 func _on_theme_cycle() -> void:
-	if not is_edit_mode:
-		return
+	# Theme is cosmetic, so it works in play mode too.
 	level.set_theme(level.current_theme + 1)
 	ui.set_theme_name(Level.THEME_NAMES[level.current_theme])
-	is_verified_clear = false
-	current_online_level_id = -1
+	ui.show_toast("Theme: %s" % Level.THEME_NAMES[level.current_theme])
+	if is_edit_mode:
+		is_verified_clear = false
+		current_online_level_id = -1
 
 
 func _get_levels_dir() -> String:

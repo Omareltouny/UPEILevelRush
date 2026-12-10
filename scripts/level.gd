@@ -161,6 +161,12 @@ func load_premade_level() -> void:
 					row.append(Tile.EMPTY)
 		grid.append(row)
 
+	# Easier start: the wall at the end of screen 1 is only 2 tiles tall
+	# (it was 5, higher than the default 3-tile jump).
+	for y in range(12, 15):
+		for x in range(28, 30):
+			grid[y][x] = Tile.EMPTY
+
 	# Build out Screen 2 (x: 40..79) & Screen 3 (x: 80..119) for a 3-screen showcase
 	for x in range(40, 56):
 		grid[17][x] = Tile.GROUND
@@ -170,14 +176,15 @@ func load_premade_level() -> void:
 	grid[12][50] = Tile.CRUMBLE
 	grid[12][51] = Tile.CRUMBLE
 	grid[10][50] = Tile.COIN
-	grid[13][56] = Tile.MOVER
-	grid[13][62] = Tile.MOVER
+	# Movers level with the landing platform, 2 tiles above the ground (was 4).
+	grid[15][56] = Tile.MOVER
+	grid[15][62] = Tile.MOVER
 	for x in range(68, 82):
 		grid[15][x] = Tile.GROUND
 		grid[16][x] = Tile.GROUND
 	grid[14][73] = Tile.WALKER
-	grid[11][75] = Tile.FLYER
-	grid[9][75] = Tile.COIN
+	grid[10][75] = Tile.FLYER
+	grid[12][78] = Tile.COIN
 
 	# Screen 3: Ice + Switch + Gate + Flag
 	for x in range(84, 102):
@@ -657,9 +664,7 @@ func _draw_tile(cell: Vector2i, tile: int, alpha: float, scale: float, squash: f
 			draw_rect(Rect2(origin.x + size * 0.25, origin.y + size * 0.40, size * 0.16, size * 0.18), Color(1, 1, 1, alpha))
 			draw_rect(Rect2(origin.x + size * 0.59, origin.y + size * 0.40, size * 0.16, size * 0.18), Color(1, 1, 1, alpha))
 		Tile.FLYER:
-			var f_col := Color(COL_FLYER, alpha)
-			draw_rect(Rect2(origin.x + size * 0.10, origin.y + size * 0.28, size * 0.80, size * 0.44), f_col)
-			draw_circle(center, size * 0.16, Color(COL_COIN, alpha))
+			FlyerEnemy.draw_flyer(self, center, size / TILE_SIZE, 0.0, alpha)
 			if is_edit_mode:
 				draw_dashed_line(center + Vector2(0, -48), center + Vector2(0, 48), Color(COL_FLYER, 0.55 * alpha), 2.0, 5.0)
 
@@ -960,7 +965,47 @@ class FlyerEnemy extends Area2D:
 	func _physics_process(delta: float) -> void:
 		_time += delta
 		position.y = _start_y + sin(_time * SPEED) * RANGE_Y
+		queue_redraw()
 
 	func _draw() -> void:
-		draw_rect(Rect2(-13.0, -7.0, 26.0, 14.0), COL_FLYER)
-		draw_circle(Vector2.ZERO, 4.5, COL_COIN)
+		draw_flyer(self, Vector2.ZERO, 1.0, _time, 1.0)
+
+	# Winged one-eyed bat: flapping wings, angry red eye, fangs, spiky belly.
+	static func draw_flyer(ci: CanvasItem, c: Vector2, k: float, t: float, a: float) -> void:
+		var flap := sin(t * 14.0) * 6.0
+		var wing := Color(0.27, 0.05, 0.22, a)
+		var wing_edge := Color(0.55, 0.12, 0.40, a)
+		for side in [-1.0, 1.0]:
+			var pts := PackedVector2Array([
+				c + Vector2(side * 6.0, -3.0) * k,
+				c + Vector2(side * 21.0, -9.0 + flap) * k,
+				c + Vector2(side * 24.0, -1.0 + flap * 0.6) * k,
+				c + Vector2(side * 17.0, 1.0 + flap * 0.3) * k,
+				c + Vector2(side * 13.0, 5.0) * k,
+				c + Vector2(side * 6.0, 3.0) * k,
+			])
+			ci.draw_colored_polygon(pts, wing)
+			ci.draw_polyline(pts, wing_edge, 1.5 * k)
+		# spiky belly
+		for sx in [-5.0, 0.0, 5.0]:
+			ci.draw_colored_polygon(PackedVector2Array([
+				c + Vector2(sx - 2.5, 6.0) * k,
+				c + Vector2(sx + 2.5, 6.0) * k,
+				c + Vector2(sx, 12.0) * k,
+			]), Color(0.85, 0.85, 0.9, a))
+		# body
+		ci.draw_circle(c, 9.5 * k, Color(0.12, 0.02, 0.10, a))
+		ci.draw_circle(c, 8.5 * k, Color(COL_FLYER.lightened(0.15), a))
+		# eye
+		ci.draw_circle(c + Vector2(0.0, -1.0) * k, 4.8 * k, Color(1, 1, 1, a))
+		ci.draw_circle(c + Vector2(0.0, -0.5) * k, 2.4 * k, Color(1.0, 0.0, 0.3, a))
+		# angry brow
+		ci.draw_line(c + Vector2(-6.5, -7.5) * k, c + Vector2(0.0, -4.5) * k, Color(0.1, 0.0, 0.05, a), 2.2 * k)
+		ci.draw_line(c + Vector2(6.5, -7.5) * k, c + Vector2(0.0, -4.5) * k, Color(0.1, 0.0, 0.05, a), 2.2 * k)
+		# fangs
+		for fx in [-2.5, 2.5]:
+			ci.draw_colored_polygon(PackedVector2Array([
+				c + Vector2(fx - 1.5, 4.0) * k,
+				c + Vector2(fx + 1.5, 4.0) * k,
+				c + Vector2(fx, 7.5) * k,
+			]), Color(1, 1, 1, a))
