@@ -105,6 +105,25 @@ def init_db() -> None:
         )
 
 
+    _ensure_session_column()
+
+
+def _ensure_session_column() -> None:
+    """Add levels.session_code to existing databases without losing data."""
+    with get_db() as conn:
+        if USE_PG:
+            _exec(conn, "ALTER TABLE levels ADD COLUMN IF NOT EXISTS session_code TEXT NOT NULL DEFAULT ''")
+        else:
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(levels)").fetchall()]
+            if "session_code" not in cols:
+                conn.execute("ALTER TABLE levels ADD COLUMN session_code TEXT NOT NULL DEFAULT ''")
+
+
+def _norm_code(code: str) -> str:
+    """Session codes are case-insensitive letters/digits, max 16."""
+    return "".join(ch for ch in (code or "").upper() if ch.isalnum())[:16]
+
+
 init_db()
 
 
@@ -113,6 +132,7 @@ class PublishLevelRequest(BaseModel):
     author: str = Field(min_length=1, max_length=32)
     theme: int = Field(default=0, ge=0, le=2)
     coin_count: int = Field(default=0, ge=0, le=3)
+    session_code: str = Field(default="", max_length=32)
     data: dict[str, Any]
 
 
@@ -130,18 +150,23 @@ def health():
 
 
 @app.get("/levels")
-def list_levels():
+def list_levels(session: str = ""):
+    code = _norm_code(session)
+    where = "WHERE l.session_code = ?" if code else ""
+    params: tuple = (code,) if code else ()
     with get_db() as conn:
         rows = _exec(
             conn,
-            """
-            SELECT l.id, l.title, l.author, l.theme, l.coin_count, l.plays, l.created_at,
+            f"""
+            SELECT l.id, l.title, l.author, l.theme, l.coin_count, l.plays, l.created_at, l.session_code,
                    (SELECT s.net_time FROM scores s WHERE s.level_id = l.id ORDER BY s.net_time ASC, s.raw_time ASC LIMIT 1) AS best_net_time,
                    (SELECT s.player FROM scores s WHERE s.level_id = l.id ORDER BY s.net_time ASC, s.raw_time ASC LIMIT 1) AS best_player
             FROM levels l
+            {where}
             ORDER BY l.id DESC
             LIMIT 100
             """,
+            params,
         ).fetchall()
         return {"levels": [dict(r) for r in rows]}
 
@@ -160,6 +185,7 @@ def get_level(level_id: int):
             "theme": row["theme"],
             "coin_count": row["coin_count"],
             "plays": row["plays"] + 1,
+            "session_code": row["session_code"],
             "data": json.loads(row["data_json"]),
         }
 
@@ -172,21 +198,21 @@ def publish_level(req: PublishLevelRequest):
             row = _exec(
                 conn,
                 """
-                INSERT INTO levels (title, author, theme, coin_count, plays, data_json, created_at)
-                VALUES (?, ?, ?, ?, 0, ?, ?)
+                INSERT INTO levels (title, author, theme, coin_count, plays, data_json, created_at, session_code)
+                VALUES (?, ?, ?, ?, 0, ?, ?, ?)
                 RETURNING id
                 """,
-                (req.title.strip(), req.author.strip(), req.theme, req.coin_count, json.dumps(req.data), now),
+                (req.title.strip(), req.author.strip(), req.theme, req.coin_count, json.dumps(req.data), now, _norm_code(req.session_code)),
             ).fetchone()
             new_id = row["id"]
         else:
             cur = _exec(
                 conn,
                 """
-                INSERT INTO levels (title, author, theme, coin_count, plays, data_json, created_at)
-                VALUES (?, ?, ?, ?, 0, ?, ?)
+                INSERT INTO levels (title, author, theme, coin_count, plays, data_json, created_at, session_code)
+                VALUES (?, ?, ?, ?, 0, ?, ?, ?)
                 """,
-                (req.title.strip(), req.author.strip(), req.theme, req.coin_count, json.dumps(req.data), now),
+                (req.title.strip(), req.author.strip(), req.theme, req.coin_count, json.dumps(req.data), now, _norm_code(req.session_code)),
             )
             new_id = cur.lastrowid
         return {
@@ -195,6 +221,7 @@ def publish_level(req: PublishLevelRequest):
             "author": req.author.strip(),
             "theme": req.theme,
             "coin_count": req.coin_count,
+            "session_code": _norm_code(req.session_code),
         }
 
 
@@ -301,79 +328,111 @@ def team_leaderboard():
     return {"teams": ranked, "levels": [dict(r) for r in level_rows]}
 
 
+PENALTY_SEC = 60.0
+PENALTY_MARGIN_SEC = 10.0
+
+
+@app.get("/sessions/{code}/standings")
+def session_standings(code: str):
+    """Team ranking for one workshop session.
+
+    Each team plays every rival team's level in the session. A team's score is
+    the total of its best net time on each rival level. A rival level the team
+    has not beaten counts as a penalty: 60 s, or 10 s slower than the slowest
+    team that did beat it, whichever is more, so skipping never pays off.
+    Lowest total wins.
+    """
+    code = _norm_code(code)
+    with get_db() as conn:
+        levels = _exec(
+            conn,
+            "SELECT id, title, author, plays FROM levels WHERE session_code = ? ORDER BY id ASC",
+            (code,),
+        ).fetchall() if code else []
+        ids = [int(r["id"]) for r in levels]
+        scores = []
+        if ids:
+            marks = ",".join("?" * len(ids))
+            scores = _exec(
+                conn,
+                f"SELECT level_id, player, raw_time, coins, net_time FROM scores WHERE level_id IN ({marks})",
+                tuple(ids),
+            ).fetchall()
+
+    def key(name: str) -> str:
+        return " ".join(str(name).split()).lower()
+
+    names: dict[str, str] = {}
+    for lv in levels:
+        names.setdefault(key(lv["author"]), " ".join(str(lv["author"]).split()))
+    best: dict[tuple[str, int], dict[str, Any]] = {}
+    for sc in scores:
+        k = key(sc["player"])
+        if not k:
+            continue
+        names.setdefault(k, " ".join(str(sc["player"]).split()))
+        bk = (k, int(sc["level_id"]))
+        if bk not in best or float(sc["net_time"]) < best[bk]["net"]:
+            best[bk] = {"net": float(sc["net_time"]), "coins": int(sc["coins"])}
+
+    # Per-level penalty and records
+    level_out = []
+    penalty: dict[int, float] = {}
+    for lv in levels:
+        lid = int(lv["id"])
+        author_k = key(lv["author"])
+        clears = [(v["net"], k) for (k, l), v in best.items() if l == lid and k != author_k]
+        slowest = max((n for n, _ in clears), default=0.0)
+        penalty[lid] = max(PENALTY_SEC, slowest + PENALTY_MARGIN_SEC)
+        fastest = min(clears, default=None)
+        level_out.append({
+            "id": lid,
+            "title": lv["title"],
+            "author": names.get(author_k, lv["author"]),
+            "plays": lv["plays"],
+            "best_net_time": fastest[0] if fastest else None,
+            "best_team": names.get(fastest[1]) if fastest else None,
+            "cleared_by": len(clears),
+        })
+
+    teams = []
+    for k, display in names.items():
+        total = 0.0
+        cleared = 0
+        coins = 0
+        rivals = 0
+        for lv in levels:
+            lid = int(lv["id"])
+            if key(lv["author"]) == k:
+                continue
+            rivals += 1
+            b = best.get((k, lid))
+            if b is not None:
+                cleared += 1
+                coins += b["coins"]
+                total += min(b["net"], penalty[lid])
+            else:
+                total += penalty[lid]
+        published = sum(1 for lv in levels if key(lv["author"]) == k)
+        teams.append({
+            "team": display,
+            "total_time": round(total, 2),
+            "cleared": cleared,
+            "rivals": rivals,
+            "coins": coins,
+            "published": published,
+        })
+    teams.sort(key=lambda t: (t["total_time"], -t["cleared"], t["team"].lower()))
+    for i, t in enumerate(teams):
+        t["rank"] = i + 1
+    return {"session": code, "penalty_sec": PENALTY_SEC, "teams": teams, "levels": level_out}
+
+
 @app.get("/display", response_class=HTMLResponse)
 def projector_display():
-    return """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Level Rush — Live Workshop Leaderboard</title>
-<style>
-  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #10172a; color: #f8fafc; padding: 28px; }
-  h1 { margin: 0 0 6px; font-size: 34px; color: #ffec27; }
-  .sub { color: #94a3b8; margin-bottom: 24px; font-size: 16px; }
-  .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; }
-  .card { background: #1e293b; border: 2px solid #334155; border-radius: 12px; padding: 20px; }
-  h2 { margin: 0 0 14px; font-size: 22px; color: #29adff; }
-  table { width: 100%; border-collapse: collapse; font-size: 18px; }
-  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #334155; }
-  th { color: #94a3b8; font-size: 14px; text-transform: uppercase; }
-  tr.top1 td { color: #ffec27; font-weight: 700; }
-  tr.top2 td { color: #e2e8f0; font-weight: 600; }
-  tr.top3 td { color: #ffa300; font-weight: 600; }
-  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-</style>
-</head>
-<body>
-  <h1>LEVEL RUSH — LIVE TEAM SCOREBOARD</h1>
-  <div class="sub">Auto-updates every 3 seconds • Play on your phone at <span id="playUrl"></span></div>
-  <div class="grid">
-    <div class="card">
-      <h2>Team Standings</h2>
-      <table>
-        <thead><tr><th>#</th><th>Team</th><th>Cleared</th><th>Coins</th><th>Net Time</th><th>Published</th></tr></thead>
-        <tbody id="teams"></tbody>
-      </table>
-    </div>
-    <div class="card">
-      <h2>Level Records</h2>
-      <table>
-        <thead><tr><th>Level</th><th>Creator</th><th>Best Net</th><th>Holder</th></tr></thead>
-        <tbody id="levels"></tbody>
-      </table>
-    </div>
-  </div>
-<script>
-document.getElementById("playUrl").textContent = window.location.origin;
-function fmt(sec) {
-  if (sec === null || sec === undefined) return "—";
-  const cs = Math.floor(sec * 100);
-  const m = String(Math.floor(cs / 6000)).padStart(2, "0");
-  const s = String(Math.floor((cs / 100) % 60)).padStart(2, "0");
-  const c = String(cs % 100).padStart(2, "0");
-  return `${m}:${s}.${c}`;
-}
-async function refresh() {
-  try {
-    const res = await fetch("/leaderboard/teams");
-    const data = await res.json();
-    const tb = document.getElementById("teams");
-    tb.innerHTML = (data.teams || []).map((t, i) => {
-      const cls = i === 0 ? "top1" : i === 1 ? "top2" : i === 2 ? "top3" : "";
-      return `<tr class="${cls}"><td>#${i+1}</td><td>${t.team}</td><td>${t.cleared}</td><td>${t.coins}</td><td>${t.cleared ? fmt(t.total_net) : "—"}</td><td>${t.published}</td></tr>`;
-    }).join("") || '<tr><td colspan="6">Waiting for teams...</td></tr>';
-    const lb = document.getElementById("levels");
-    lb.innerHTML = (data.levels || []).map(l =>
-      `<tr><td>${l.title}</td><td>${l.author}</td><td>${fmt(l.best_net_time)}</td><td>${l.best_player || "—"}</td></tr>`
-    ).join("") || '<tr><td colspan="4">No levels published yet</td></tr>';
-  } catch (e) {}
-}
-refresh();
-setInterval(refresh, 3000);
-</script>
-</body>
-</html>"""
+    # Projector page: /display?session=CODE (asks for a code when missing).
+    with open(os.path.join(BASE_DIR, "display.html"), encoding="utf-8") as f:
+        return f.read()
 
 
 # Serve gzip copies of the big game files (made by the Dockerfile at deploy

@@ -22,6 +22,10 @@ signal undo_requested
 signal editor_zoom_cycle_requested
 signal sound_toggle_requested
 signal tutorial_requested
+signal join_submitted(team: String, code: String)
+signal join_requested
+signal guide_toggle_requested
+signal lesson_requested(lesson_name: String)
 
 enum EditTool { PAINT = 0, ERASE = 1, PAN = 2 }
 
@@ -57,6 +61,17 @@ var _rotate_hint: Label
 var _palette_container: HBoxContainer
 
 var _menu_popup: PanelContainer
+var _menu_title: Label
+var _join_popup: PanelContainer
+var _join_team_input: LineEdit
+var _join_code_input: LineEdit
+var _join_note: Label
+var _team_button: Button
+var _guide_menu_btn: Button
+var _step_banner: PanelContainer
+var _step_title: Label
+var _step_text: Label
+var _step_timer := 0.0
 var _menu_theme_btn: Button
 var _menu_zoom_btn: Button
 var _sound_button: Button
@@ -126,6 +141,7 @@ var _publish_popup: PanelContainer
 var _pub_title_input: LineEdit
 var _pub_author_input: LineEdit
 var _browse_popup: PanelContainer
+var _browse_title: Label
 var _browse_list: VBoxContainer
 var _board_popup: PanelContainer
 var _board_title_label: Label
@@ -165,6 +181,12 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_poll_html_text_box()
+	if _step_timer > 0.0:
+		_step_timer -= delta
+		if _step_banner != null:
+			_step_banner.modulate.a = clampf(_step_timer / 0.6, 0.0, 1.0)
+			if _step_timer <= 0.0:
+				_step_banner.visible = false
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
@@ -242,6 +264,7 @@ func is_modal_open() -> bool:
 		or _score_popup.visible
 		or _menu_popup.visible
 		or (_tutorial != null and _tutorial.visible)
+		or (_join_popup != null and _join_popup.visible)
 	)
 
 
@@ -330,12 +353,12 @@ func _set_mobile_layout(mobile: bool) -> void:
 		_save_button, _load_button, _publish_button, _browse_button,
 		_board_button, _theme_button, _zoom_button, _full_button,
 		_touch_toggle_button, _jump_lbl, _jump_slider, _jump_value_label,
-		_clear_dots_button, _help_button,
+		_clear_dots_button, _help_button, _team_button,
 	]
 	for ctrl in desktop_only:
 		if ctrl != null:
 			ctrl.visible = not mobile
-	_menu_button.visible = mobile
+	_menu_button.visible = true # desktop too: lessons + guide live in the Menu
 
 	if mobile:
 		# Phone landscape (~844x390 CSS) is short on height: slim both bars.
@@ -603,6 +626,15 @@ func _build_ui() -> void:
 	_help_button.pressed.connect(func(): tutorial_requested.emit())
 	hbox.add_child(_help_button)
 	hbox.move_child(_help_button, _mode_button.get_index() + 1)
+
+	_team_button = Button.new()
+	_team_button.text = "Team"
+	_team_button.custom_minimum_size = Vector2(60, 34)
+	_team_button.focus_mode = Control.FOCUS_NONE
+	_team_button.add_theme_font_size_override("font_size", 15)
+	_team_button.pressed.connect(func(): join_requested.emit())
+	hbox.add_child(_team_button)
+	hbox.move_child(_team_button, _help_button.get_index() + 1)
 
 	# Coin counter label
 	_coin_label = Label.new()
@@ -949,6 +981,7 @@ func _build_popups() -> void:
 	br_title.add_theme_font_size_override("font_size", 22)
 	br_title.add_theme_color_override("font_color", Color.WHITE)
 	br_vbox.add_child(br_title)
+	_browse_title = br_title
 	_add_close_header(br_vbox, br_title, _browse_popup)
 
 	var br_scroll := ScrollContainer.new()
@@ -1048,6 +1081,66 @@ func _build_popups() -> void:
 	)
 	sc_btns.add_child(ok_sc)
 
+	# Join the Workshop popup (team name + session code)
+	_join_popup = PanelContainer.new()
+	_join_popup.visible = false
+	_join_popup.set_anchors_preset(Control.PRESET_CENTER)
+	_join_popup.offset_left = -205
+	_join_popup.offset_right = 205
+	_join_popup.offset_top = -150
+	_join_popup.offset_bottom = 150
+	_join_popup.add_theme_stylebox_override("panel", popup_style)
+	add_child(_join_popup)
+	var jv := VBoxContainer.new()
+	jv.add_theme_constant_override("separation", 10)
+	_join_popup.add_child(jv)
+	var jt := Label.new()
+	jt.text = "Join the Workshop"
+	jt.add_theme_font_size_override("font_size", 22)
+	jt.add_theme_color_override("font_color", Color("#ffec27"))
+	jv.add_child(jt)
+	_add_close_header(jv, jt, _join_popup)
+	var jh := Label.new()
+	jh.text = "Your team name and the session code on the big screen."
+	jh.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	jh.custom_minimum_size = Vector2(360, 0)
+	jh.add_theme_font_size_override("font_size", 15)
+	jh.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+	jv.add_child(jh)
+	_join_team_input = LineEdit.new()
+	_join_team_input.placeholder_text = "Team name (e.g. Red Rockets)"
+	_join_team_input.max_length = 24
+	_join_team_input.add_theme_font_size_override("font_size", 20)
+	jv.add_child(_join_team_input)
+	_hook_phone_text_input(_join_team_input, "Team name")
+	_join_code_input = LineEdit.new()
+	_join_code_input.placeholder_text = "Session code (e.g. UPEI7)"
+	_join_code_input.max_length = 16
+	_join_code_input.add_theme_font_size_override("font_size", 20)
+	jv.add_child(_join_code_input)
+	_hook_phone_text_input(_join_code_input, "Session code")
+	_join_note = Label.new()
+	_join_note.add_theme_font_size_override("font_size", 14)
+	_join_note.add_theme_color_override("font_color", Color("#ff77a8"))
+	jv.add_child(_join_note)
+	var jb := HBoxContainer.new()
+	jb.alignment = BoxContainer.ALIGNMENT_END
+	jv.add_child(jb)
+	var join_ok := Button.new()
+	join_ok.text = "Join"
+	join_ok.custom_minimum_size = Vector2(110, 44)
+	join_ok.add_theme_font_size_override("font_size", 20)
+	join_ok.pressed.connect(func():
+		var team := _join_team_input.text.strip_edges()
+		var code := clean_session_code(_join_code_input.text)
+		if team.is_empty() or code.is_empty():
+			_join_note.text = "Please enter both your team name and the session code."
+			return
+		_join_popup.visible = false
+		join_submitted.emit(team, code)
+	)
+	jb.add_child(join_ok)
+
 	# Mobile Menu Popup
 	_menu_popup = PanelContainer.new()
 	_menu_popup.visible = false
@@ -1067,6 +1160,7 @@ func _build_popups() -> void:
 	var menu_hdr := HBoxContainer.new()
 	menu_vbox.add_child(menu_hdr)
 	var menu_title := Label.new()
+	_menu_title = menu_title
 	menu_title.text = "Workshop Menu"
 	menu_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	menu_title.add_theme_font_size_override("font_size", 20)
@@ -1090,6 +1184,10 @@ func _build_popups() -> void:
 	menu_scroll.add_child(menu_list)
 
 	_add_menu_btn(menu_list, "How to Play", func(): _menu_popup.visible = false; tutorial_requested.emit())
+	_add_menu_btn(menu_list, "Team & Session", func(): _menu_popup.visible = false; join_requested.emit())
+	_guide_menu_btn = _add_menu_btn(menu_list, "4-Step Guide: OFF", func(): _menu_popup.visible = false; guide_toggle_requested.emit())
+	_add_menu_btn(menu_list, "Example Level: Springs", func(): _menu_popup.visible = false; lesson_requested.emit("Springs"))
+	_add_menu_btn(menu_list, "Example Level: Enemies", func(): _menu_popup.visible = false; lesson_requested.emit("Enemies"))
 	_add_menu_btn(menu_list, "Browse Levels", func(): _menu_popup.visible = false; browse_requested.emit())
 	_add_menu_btn(menu_list, "Publish Level", func(): _menu_popup.visible = false; publish_menu_requested.emit())
 	_add_menu_btn(menu_list, "Leaderboard", func(): _menu_popup.visible = false; leaderboard_requested.emit(-1))
@@ -1140,7 +1238,7 @@ func _is_web_touch() -> bool:
 # always brings up the phone keyboard) and copies the answer into the box.
 func _hook_phone_text_input(le: LineEdit, question: String) -> void:
 	le.gui_input.connect(func(ev: InputEvent):
-		if not _is_web_touch():
+		if not _is_web_touch() or not le.editable:
 			return
 		var mb := ev as InputEventMouseButton
 		if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -1306,6 +1404,8 @@ func show_load_popup(files: Array[String]) -> void:
 
 
 func close_all_popups() -> void:
+	if _join_popup != null:
+		_join_popup.visible = false
 	_save_popup.visible = false
 	_load_popup.visible = false
 	_publish_popup.visible = false
@@ -1315,21 +1415,100 @@ func close_all_popups() -> void:
 	_menu_popup.visible = false
 
 
-func show_publish_popup(default_author: String) -> void:
+static func clean_session_code(raw: String) -> String:
+	var out := ""
+	for ch in raw.to_upper():
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out.left(16)
+
+
+func show_join_popup(team: String, code: String, note: String = "") -> void:
+	close_all_popups()
+	_join_team_input.text = team
+	_join_code_input.text = code
+	_join_note.text = note
+	_join_popup.visible = true
+
+
+func set_guide_state(on: bool) -> void:
+	if _guide_menu_btn != null:
+		_guide_menu_btn.text = "4-Step Guide: %s" % ("ON" if on else "OFF")
+
+
+# Big banner when the player enters a new step zone of a guided level.
+func show_step_banner(title: String, text: String, col: Color) -> void:
+	if _step_banner == null:
+		_step_banner = PanelContainer.new()
+		_step_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.06, 0.08, 0.16, 0.88)
+		st.set_border_width_all(3)
+		st.set_corner_radius_all(10)
+		st.set_content_margin_all(12)
+		_step_banner.add_theme_stylebox_override("panel", st)
+		var v := VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_step_banner.add_child(v)
+		_step_title = Label.new()
+		_step_title.add_theme_font_size_override("font_size", 28)
+		_step_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(_step_title)
+		_step_text = Label.new()
+		_step_text.add_theme_font_size_override("font_size", 17)
+		_step_text.add_theme_color_override("font_color", Color.WHITE)
+		_step_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_step_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(_step_text)
+		add_child(_step_banner)
+	var vp := get_viewport().get_visible_rect().size
+	var w := minf(560.0, vp.x - 24.0)
+	_step_text.custom_minimum_size = Vector2(w - 24.0, 0)
+	_step_title.text = title
+	_step_title.add_theme_color_override("font_color", col)
+	(_step_banner.get_theme_stylebox("panel") as StyleBoxFlat).border_color = col
+	_step_text.text = text
+	_step_banner.size = Vector2(w, 0)
+	_step_banner.reset_size()
+	_step_banner.position = Vector2((vp.x - w) * 0.5, get_top_bar_height() + 12.0)
+	_step_banner.modulate.a = 1.0
+	_step_banner.visible = true
+	_step_timer = 4.0
+
+
+func hide_step_banner() -> void:
+	_step_timer = 0.0
+	if _step_banner != null:
+		_step_banner.visible = false
+
+
+func set_team_session(team: String, code: String) -> void:
+	if _menu_title != null:
+		_menu_title.text = ("%s  ·  %s" % [team, code]) if not team.is_empty() else "Workshop Menu"
+	if _team_button != null:
+		_team_button.text = "Team"
+		_team_button.tooltip_text = ("%s  ·  %s" % [team, code]) if not team.is_empty() else "Join a session"
+
+
+func show_publish_popup(default_author: String, lock_author: bool = false) -> void:
 	close_all_popups()
 	_pub_title_input.text = ""
 	_pub_author_input.text = default_author
+	# In a workshop session the level is published under the joined team.
+	_pub_author_input.editable = not lock_author
 	_publish_popup.visible = true
 	_focus_text_input(_pub_title_input)
 
 
-func show_browse_popup(levels: Array) -> void:
+func show_browse_popup(levels: Array, header: String = "", my_team: String = "") -> void:
 	close_all_popups()
+	if _browse_title != null:
+		_browse_title.text = header if not header.is_empty() else "Community Levels"
 	for child in _browse_list.get_children():
 		child.queue_free()
 	if levels.is_empty():
 		var empty_lbl := Label.new()
-		empty_lbl.text = "No published levels yet. Be the first to Publish!"
+		empty_lbl.text = "No levels in this session yet. Be the first to Publish!"
 		empty_lbl.add_theme_font_size_override("font_size", 18)
 		empty_lbl.add_theme_color_override("font_color", Color.WHITE)
 		_browse_list.add_child(empty_lbl)
@@ -1338,21 +1517,23 @@ func show_browse_popup(levels: Array) -> void:
 			continue
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
-		var theme_idx := clampi(int(lvl.get("theme", 0)), 0, Level.THEME_NAMES.size() - 1)
 		var best_str := "No runs yet"
 		if lvl.get("best_net_time", null) != null:
 			best_str = "Best %s (%s)" % [format_time(float(lvl["best_net_time"])), str(lvl.get("best_player", ""))]
 		var lbl := Label.new()
-		lbl.text = "[%s] %s by %s  |  %s  |  Plays: %d" % [
-			Level.THEME_NAMES[theme_idx],
+		var author := str(lvl.get("author", "Anon"))
+		var mine := not my_team.is_empty() and author.strip_edges().to_lower() == my_team.strip_edges().to_lower()
+		lbl.text = "%s by %s%s\n%s" % [
 			str(lvl.get("title", "Untitled")),
-			str(lvl.get("author", "Anon")),
+			author,
+			"  (your team)" if mine else "",
 			best_str,
-			int(lvl.get("plays", 0)),
 		]
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.custom_minimum_size = Vector2(200, 0)
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.add_theme_font_size_override("font_size", 16)
-		lbl.add_theme_color_override("font_color", Color.WHITE)
+		lbl.add_theme_color_override("font_color", Color("#ffec27") if mine else Color.WHITE)
 		row.add_child(lbl)
 
 		var lid := int(lvl.get("id", 0))

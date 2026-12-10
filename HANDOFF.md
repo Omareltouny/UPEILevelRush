@@ -92,3 +92,9 @@
 - Fix: `server.py` middleware `no_stale_game_files` sends `Cache-Control: no-cache` on every response (browsers revalidate; unchanged files return 304).
 - Juice (`scripts/juice.gd`, no class_name, created by `game.gd` via preload) is on everywhere. Troubleshooting switches: `?off=music,sfx,fx,bar`.
 - The earlier popup X / landscape slim bars / pinch-zoom are still behind `?on=x,landscape,pinch` (`GameUI.feature_on`). They were probably never broken (same cache issue) and can be turned on by default.
+
+## 7. Workshop sessions + teaching mode (added 2026-12-10)
+- **Session codes:** `levels.session_code` (auto-migrated on SQLite/Postgres). Teams join once in-game (Menu > Team & Session, or desktop Team button); saved in `user://team.json`. Publish is locked to the team name; Browse lists only the session; clearing a rival level auto-submits the score under the team name.
+- **Ranking:** `GET /sessions/{code}/standings` = sum of a team's best net time on every *rival* level of the session; an unbeaten rival level counts `max(60 s, slowest clear + 10 s)`; lowest total wins. Projector: `/display?session=CODE` (asks for a code if missing; names are HTML-escaped). Page lives in `server/display.html`.
+- **Teaching (Mario 4-step / Kishotenketsu):** `scripts/lessons.gd` builds two example levels (Springs, Enemies) in 4 zones of 30 tiles with captions; Menu > Example Level. Menu > 4-Step Guide toggles the zone overlay for any level; in play a banner announces each step. Both examples verified beatable by a bot at the default 3-tile jump.
+- Menu button is now visible on desktop too (lessons/guide live there).

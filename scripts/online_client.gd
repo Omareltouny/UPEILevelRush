@@ -36,8 +36,9 @@ func _ready() -> void:
 				server_url = custom.trim_suffix("/")
 
 
-func fetch_levels() -> void:
-	_send_json_request(HTTPClient.METHOD_GET, "/levels", {}, func(ok: bool, data: Variant):
+func fetch_levels(session_code: String = "") -> void:
+	var path := "/levels" if session_code.is_empty() else "/levels?session=%s" % session_code.uri_encode()
+	_send_json_request(HTTPClient.METHOD_GET, path, {}, func(ok: bool, data: Variant):
 		if ok and data is Dictionary:
 			levels_fetched.emit(data.get("levels", []))
 		else:
@@ -54,12 +55,13 @@ func fetch_level(level_id: int) -> void:
 	)
 
 
-func publish_level(title: String, author: String, theme: int, coin_count: int, level_data: Dictionary) -> void:
+func publish_level(title: String, author: String, theme: int, coin_count: int, level_data: Dictionary, session_code: String = "") -> void:
 	var payload := {
 		"title": title,
 		"author": author,
 		"theme": theme,
 		"coin_count": coin_count,
+		"session_code": session_code,
 		"data": level_data,
 	}
 	_send_json_request(HTTPClient.METHOD_POST, "/levels", payload, func(ok: bool, data: Variant):

@@ -94,6 +94,14 @@ var selected_tile: int = Tile.GROUND
 var hover_cell := Vector2i(-1, -1)
 var current_theme: int = LevelTheme.MEADOW
 
+# 4-step level design guide (Introduce / Develop / Twist / Conclude).
+# The level is split into 4 zones of 30 tiles. Example levels bring their own
+# captions; otherwise the generic ones are used.
+const GUIDE_ZONE_TILES := 30
+const GUIDE_COLORS := [Color("#00e436"), Color("#29adff"), Color("#ffa300"), Color("#ff77a8")]
+var guide_on := false
+var guide_captions: Array = []
+
 # Pop animation for newly placed tiles: Vector2i -> float (remaining time)
 var tile_pops: Dictionary = {}
 const POP_DURATION := 0.14
@@ -222,6 +230,11 @@ func serialize_to_dict(jump_tiles: float) -> Dictionary:
 
 func load_from_dict(data: Dictionary) -> float:
 	current_theme = clampi(int(data.get("theme", LevelTheme.MEADOW)), 0, THEME_NAMES.size() - 1)
+	if data.get("captions", null) is Array and data["captions"].size() == 4:
+		guide_captions = data["captions"]
+		guide_on = true
+	else:
+		guide_captions = []
 	if data.has("grid") and data["grid"] is Array:
 		var loaded_grid: Array = data["grid"]
 		if loaded_grid.size() == ROWS:
@@ -510,6 +523,9 @@ func _draw() -> void:
 			var py := float(y * TILE_SIZE)
 			draw_line(Vector2(0, py), Vector2(COLS * TILE_SIZE, py), g_col, 1.0)
 
+	if guide_on:
+		_draw_guide_zones()
+
 	# Placed tiles
 	for y in range(ROWS):
 		for x in range(COLS):
@@ -543,6 +559,39 @@ func _draw() -> void:
 	for dot_pos in death_dots:
 		draw_circle(dot_pos, 7.0, COL_DEATH_DOT)
 		draw_arc(dot_pos, 7.0, 0.0, TAU, 16, Color(1.0, 0.85, 0.85, 0.6), 1.5)
+
+	if guide_on:
+		_draw_guide_labels()
+
+
+func get_guide_captions() -> Array:
+	if guide_captions.size() == 4:
+		return guide_captions
+	return preload("res://scripts/lessons.gd").GENERIC_CAPTIONS
+
+
+func _draw_guide_zones() -> void:
+	var zone_w := float(GUIDE_ZONE_TILES * TILE_SIZE)
+	var h := float(ROWS * TILE_SIZE)
+	for i in 4:
+		var col: Color = GUIDE_COLORS[i]
+		draw_rect(Rect2(i * zone_w, 0, zone_w, h), Color(col, 0.07))
+		if i > 0:
+			draw_dashed_line(Vector2(i * zone_w, 0), Vector2(i * zone_w, h), Color(col, 0.6), 3.0, 12.0)
+
+
+func _draw_guide_labels() -> void:
+	var font := ThemeDB.fallback_font
+	var zone_w := float(GUIDE_ZONE_TILES * TILE_SIZE)
+	var caps := get_guide_captions()
+	for i in 4:
+		var col: Color = GUIDE_COLORS[i]
+		var x0 := i * zone_w + 16.0
+		draw_string_outline(font, Vector2(x0, 84), str(caps[i]["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 34, 8, Color(0, 0, 0, 0.7))
+		draw_string(font, Vector2(x0, 84), str(caps[i]["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 34, col)
+		if is_edit_mode:
+			draw_multiline_string_outline(font, Vector2(x0, 114), str(caps[i]["text"]), HORIZONTAL_ALIGNMENT_LEFT, zone_w - 40.0, 20, -1, 6, Color(0, 0, 0, 0.7))
+			draw_multiline_string(font, Vector2(x0, 114), str(caps[i]["text"]), HORIZONTAL_ALIGNMENT_LEFT, zone_w - 40.0, 20, -1, Color(1, 1, 1, 0.9))
 
 
 func _draw_tile(cell: Vector2i, tile: int, alpha: float, scale: float, squash: float) -> void:

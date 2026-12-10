@@ -29,6 +29,11 @@ var current_level_name := "Pre-made Demo"
 var is_verified_clear := false
 var current_online_level_id := -1
 var _last_player_name := ""
+# Workshop identity (saved on the device)
+var team_name := ""
+var session_code := ""
+var _after_join: Callable
+var _guide_zone := -1
 var _pending_score_data: Dictionary = {}
 var _unlocked_achievements: Dictionary = {}
 
@@ -106,7 +111,21 @@ func _ready() -> void:
 	ui.undo_requested.connect(_on_undo_requested)
 	ui.editor_zoom_cycle_requested.connect(_on_editor_zoom_cycle)
 
-	online.levels_fetched.connect(func(levels: Array): ui.show_browse_popup(levels))
+	online.levels_fetched.connect(func(levels: Array):
+		var header := ("Session %s levels" % session_code) if not session_code.is_empty() else "Community Levels"
+		ui.show_browse_popup(levels, header, team_name)
+	)
+	ui.join_requested.connect(func(): ui.show_join_popup(team_name, session_code))
+	ui.join_submitted.connect(_on_join_submitted)
+	ui.guide_toggle_requested.connect(func():
+		level.guide_on = not level.guide_on
+		level.queue_redraw()
+		ui.set_guide_state(level.guide_on)
+		_guide_zone = -1
+		ui.show_toast("4-Step Guide %s" % ("ON" if level.guide_on else "OFF"))
+	)
+	ui.lesson_requested.connect(_on_lesson_requested)
+	_load_team()
 	online.level_loaded.connect(_on_online_level_loaded)
 	online.level_published.connect(_on_online_level_published)
 	online.scores_fetched.connect(func(_lid: int, scores: Array): ui.show_leaderboard_popup(current_level_name, scores))
@@ -188,6 +207,7 @@ func _process(delta: float) -> void:
 	if not is_edit_mode and is_running_timer:
 		elapsed_time += delta
 		ui.set_timer_seconds(elapsed_time)
+	_update_guide_banner()
 
 	if not is_edit_mode and not _cinema_active and is_instance_valid(player):
 		var target_zoom := WIN_ZOOM if player.has_won else PLAY_ZOOM
@@ -446,6 +466,7 @@ func toggle_mode() -> void:
 
 func _enter_edit_mode() -> void:
 	is_edit_mode = true
+	ui.hide_step_banner()
 	is_running_timer = false
 	_pending_respawn = false
 	_cinema_active = false
@@ -464,6 +485,7 @@ func _enter_edit_mode() -> void:
 
 func _enter_play_mode() -> void:
 	is_edit_mode = false
+	_guide_zone = -1
 	_left_dragging = false
 	_right_dragging = false
 	_pending_respawn = false
@@ -754,10 +776,15 @@ func _on_player_won() -> void:
 			"total": total_coins,
 			"net": net_time,
 		}
-		ui.show_score_popup(
-			"Net %s  |  %d/%d Coins" % [GameUI.format_time(net_time), coins_collected, total_coins],
-			_last_player_name
-		)
+		if not team_name.is_empty():
+			# Workshop: the run counts for the joined team automatically.
+			_on_score_name_submitted(team_name)
+			ui.show_toast("Saved for %s: %s, %d/%d coins" % [team_name, GameUI.format_time(net_time), coins_collected, total_coins])
+		else:
+			ui.show_score_popup(
+				"Net %s  |  %d/%d Coins" % [GameUI.format_time(net_time), coins_collected, total_coins],
+				_last_player_name
+			)
 
 	if is_instance_valid(player):
 		_confetti_particles.position = player.position
@@ -808,11 +835,75 @@ func _save_level_progress(net_time: float, coins: int) -> void:
 		wf.close()
 
 
+func _on_lesson_requested(lesson_name: String) -> void:
+	var d: Dictionary = preload("res://scripts/lessons.gd").build(lesson_name)
+	if not is_edit_mode:
+		_enter_edit_mode()
+	jump_tiles = level.load_from_dict(d)
+	ui.set_jump_slider_value(jump_tiles)
+	ui.set_theme_name(Level.THEME_NAMES[level.current_theme])
+	ui.set_coin_count(0, level.count_coins())
+	ui.set_guide_state(level.guide_on)
+	current_level_name = "Example: %s" % lesson_name
+	current_online_level_id = -1
+	is_verified_clear = false
+	_edit_zoom = 1.0
+	ui.set_editor_zoom_label(_edit_zoom)
+	_focus_edit_cam_on_start()
+	ui.show_toast("Example: %s. Press PLAY to try it." % lesson_name)
+
+
+func _update_guide_banner() -> void:
+	if not level.guide_on or is_edit_mode or _cinema_active or not is_instance_valid(player) or player.is_dead:
+		return
+	var zone := clampi(int(player.position.x / float(Level.GUIDE_ZONE_TILES * Level.TILE_SIZE)), 0, 3)
+	if zone != _guide_zone:
+		_guide_zone = zone
+		var caps: Array = level.get_guide_captions()
+		ui.show_step_banner(str(caps[zone]["title"]), str(caps[zone]["text"]), Level.GUIDE_COLORS[zone])
+
+
+func _load_team() -> void:
+	var f := FileAccess.open("user://team.json", FileAccess.READ)
+	if f != null:
+		var d: Variant = JSON.parse_string(f.get_as_text())
+		if d is Dictionary:
+			team_name = str(d.get("team", "")).strip_edges()
+			session_code = GameUI.clean_session_code(str(d.get("session", "")))
+	ui.set_team_session(team_name, session_code)
+
+
+func _on_join_submitted(team: String, code: String) -> void:
+	team_name = team.strip_edges().left(24)
+	session_code = GameUI.clean_session_code(code)
+	_last_player_name = team_name
+	var f := FileAccess.open("user://team.json", FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"team": team_name, "session": session_code}))
+	ui.set_team_session(team_name, session_code)
+	ui.show_toast("Joined %s as %s" % [session_code, team_name])
+	if _after_join.is_valid():
+		var cb := _after_join
+		_after_join = Callable()
+		cb.call()
+
+
+# Publishing and browsing happen inside a workshop session; ask to join first.
+func _require_team(then: Callable) -> bool:
+	if not team_name.is_empty() and not session_code.is_empty():
+		return true
+	_after_join = then
+	ui.show_join_popup(team_name, session_code, "Join a session first.")
+	return false
+
+
 func _on_publish_menu() -> void:
 	if not is_verified_clear:
 		ui.show_toast("Beat your level once before publishing!")
 		return
-	ui.show_publish_popup(_last_player_name)
+	if not _require_team(_on_publish_menu):
+		return
+	ui.show_publish_popup(team_name, true)
 
 
 func _on_publish_confirmed(title: String, author: String) -> void:
@@ -820,6 +911,8 @@ func _on_publish_confirmed(title: String, author: String) -> void:
 	var clean_author := author.strip_edges()
 	if clean_title.is_empty():
 		clean_title = "Untitled Rush"
+	if not team_name.is_empty():
+		clean_author = team_name
 	if clean_author.is_empty():
 		clean_author = "Anon"
 	_last_player_name = clean_author
@@ -829,7 +922,8 @@ func _on_publish_confirmed(title: String, author: String) -> void:
 		clean_author,
 		level.current_theme,
 		level.count_coins(),
-		level.serialize_to_dict(jump_tiles)
+		level.serialize_to_dict(jump_tiles),
+		session_code
 	)
 
 
@@ -845,8 +939,10 @@ func _on_online_level_published(ok: bool, info: Dictionary) -> void:
 
 
 func _on_browse_requested() -> void:
-	ui.show_toast("Loading community levels...")
-	online.fetch_levels()
+	if not _require_team(_on_browse_requested):
+		return
+	ui.show_toast("Loading session %s levels..." % session_code)
+	online.fetch_levels(session_code)
 
 
 func _on_online_level_requested(level_id: int) -> void:

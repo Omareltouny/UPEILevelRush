@@ -48,6 +48,9 @@ func _make_steps() -> Array:
 		{"title": "Welcome to Level Rush!",
 		 "body": "Your team builds a level, proves it can be beaten, and publishes it. Then you race rival teams' levels for the fastest times.\n\nThis tour takes about a minute. Tap Next.",
 		 "target": ""},
+		{"title": "Join your team",
+		 "body": where_menu.replace("then ", "then choose ") + ("Team & Session" if phone else "the Team button") + ". Type your team name and the session code shown on the big screen. Your levels and scores count for your team.",
+		 "target": "team"},
 		{"title": "1. Pick a tile",
 		 "body": "Choose what to build from this palette. " + ("Swipe it sideways to see every tile." if phone else "Number keys 1-0, Q and E pick tiles too."),
 		 "target": "palette"},
@@ -66,6 +69,9 @@ func _make_steps() -> Array:
 		{"title": "Tile guide (2 of 2)",
 		 "body": "Ice: slippery, hard to stop on.\nSwitch: step on it to open every Gate.\nGate: a wall until a Switch is pressed.\nCoin: grab it to improve your result (max 3).\nWalker: jump on its head to defeat it; touching its side is deadly.\nFlyer: the winged bat bobbing up and down. Avoid it!",
 		 "target": "palette"},
+		{"title": "Need ideas?",
+		 "body": "Great levels follow 4 steps: Introduce an idea safely, Develop it, add a Twist, then Conclude. Turn on the 4-Step Guide in the Menu to see the zones, or open an Example Level to see it done.",
+		 "target": "menu"},
 		{"title": "5. Test it",
 		 "body": "Press PLAY to try your level. " + move_how + " RETRY starts over.\n\nYou must reach the Flag once yourself before you can publish.",
 		 "target": "mode"},
@@ -100,6 +106,8 @@ func _target(key: String) -> Control:
 		"browse": return pick.call(ui._browse_button, ui._menu_button)
 		"board": return pick.call(ui._board_button, ui._menu_button)
 		"help": return pick.call(ui._help_button, ui._menu_button)
+		"team": return pick.call(ui._team_button, ui._menu_button)
+		"menu": return ui._menu_button
 	return null
 
 

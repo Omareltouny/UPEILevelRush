@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Level Rush — Live Session Scoreboard</title>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #10172a; color: #f8fafc; padding: 26px 30px; }
+  h1 { margin: 0; font-size: 34px; color: #ffec27; letter-spacing: 1px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 18px; }
+  .join { background: #1e293b; border: 2px solid #29adff; border-radius: 12px; padding: 10px 18px; font-size: 18px; }
+  .join b { color: #ffec27; font-size: 30px; letter-spacing: 3px; margin-left: 6px; }
+  .sub { color: #94a3b8; font-size: 15px; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; }
+  .card { background: #1e293b; border: 2px solid #334155; border-radius: 12px; padding: 18px 20px; }
+  h2 { margin: 0 0 12px; font-size: 22px; color: #29adff; }
+  table { width: 100%; border-collapse: collapse; font-size: 20px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #334155; }
+  th { color: #94a3b8; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; }
+  td.num { font-variant-numeric: tabular-nums; }
+  tr.r1 td { color: #ffec27; font-weight: 800; font-size: 24px; }
+  tr.r2 td { color: #e2e8f0; font-weight: 700; }
+  tr.r3 td { color: #ffa300; font-weight: 700; }
+  .note { color: #94a3b8; font-size: 14px; margin-top: 10px; }
+  .ask { max-width: 520px; margin: 12vh auto; text-align: center; }
+  .ask input { font-size: 30px; padding: 12px; width: 260px; text-align: center; text-transform: uppercase; border-radius: 10px; border: 2px solid #29adff; background: #0b1220; color: #fff; letter-spacing: 3px; }
+  .ask button { font-size: 24px; padding: 12px 26px; margin-left: 10px; border-radius: 10px; border: 0; background: #00a83a; color: #fff; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="ask" class="ask" style="display:none">
+  <h1>LEVEL RUSH</h1>
+  <p class="sub">Choose a session code for this workshop (letters and numbers), then tell the teams.</p>
+  <form id="askForm"><input id="code" maxlength="16" placeholder="UPEI1" autocomplete="off" /><button>Show</button></form>
+</div>
+<div id="board" style="display:none">
+  <div class="top">
+    <div>
+      <h1>LEVEL RUSH — LIVE SCOREBOARD</h1>
+      <div class="sub">Updates every 3 seconds</div>
+    </div>
+    <div class="join">Play at <b id="url" style="font-size:22px;letter-spacing:0"></b> &nbsp; Session code <b id="codeShow"></b></div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h2>Team Ranking</h2>
+      <table>
+        <thead><tr><th>#</th><th>Team</th><th>Rival levels beaten</th><th>Total time</th></tr></thead>
+        <tbody id="teams"></tbody>
+      </table>
+      <div class="note">Lowest total time wins. Every rival level counts, so beat them all!</div>
+    </div>
+    <div class="card">
+      <h2>Levels this session</h2>
+      <table>
+        <thead><tr><th>Level</th><th>By</th><th>Best</th><th>Record holder</th></tr></thead>
+        <tbody id="levels"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+function fmt(sec) {
+  if (sec === null || sec === undefined) return "—";
+  const cs = Math.round(sec * 100);
+  const m = String(Math.floor(cs / 6000)).padStart(2, "0");
+  const s = String(Math.floor((cs / 100) % 60)).padStart(2, "0");
+  const c = String(cs % 100).padStart(2, "0");
+  return `${m}:${s}.${c}`;
+}
+const params = new URLSearchParams(location.search);
+const code = (params.get("session") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+if (!code) {
+  document.getElementById("ask").style.display = "block";
+  document.getElementById("askForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const v = document.getElementById("code").value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+    if (v) location.search = "?session=" + encodeURIComponent(v);
+  });
+} else {
+  document.getElementById("board").style.display = "block";
+  document.getElementById("codeShow").textContent = code;
+  document.getElementById("url").textContent = location.host;
+  async function refresh() {
+    try {
+      const res = await fetch("/sessions/" + encodeURIComponent(code) + "/standings", {cache: "no-store"});
+      const data = await res.json();
+      const tb = document.getElementById("teams");
+      tb.innerHTML = (data.teams || []).map((t, i) => {
+        const cls = i === 0 ? "r1" : i === 1 ? "r2" : i === 2 ? "r3" : "";
+        return `<tr class="${cls}"><td>#${t.rank}</td><td>${esc(t.team)}</td><td class="num">${t.cleared} / ${t.rivals}</td><td class="num">${t.rivals ? fmt(t.total_time) : "—"}</td></tr>`;
+      }).join("") || '<tr><td colspan="4">Waiting for teams to publish levels...</td></tr>';
+      const lb = document.getElementById("levels");
+      lb.innerHTML = (data.levels || []).slice().reverse().map(l =>
+        `<tr><td>${esc(l.title)}</td><td>${esc(l.author)}</td><td class="num">${fmt(l.best_net_time)}</td><td>${esc(l.best_team || "—")}</td></tr>`
+      ).join("") || '<tr><td colspan="4">No levels yet</td></tr>';
+    } catch (e) {}
+  }
+  refresh();
+  setInterval(refresh, 3000);
+}
+</script>
+</body>
+</html>
