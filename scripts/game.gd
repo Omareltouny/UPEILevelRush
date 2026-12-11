@@ -34,7 +34,9 @@ var team_name := ""
 var session_code := ""
 var _after_join: Callable
 var _guide_zone := -1
-var _budget_warned := false # one warning per drag, not one per tile
+var _budget_warned := false
+var current_online_level_author := ""
+var _live_ping_timer := 0.0 # one warning per drag, not one per tile
 var _pending_score_data: Dictionary = {}
 var _unlocked_achievements: Dictionary = {}
 
@@ -229,6 +231,11 @@ func _process(delta: float) -> void:
 		elapsed_time += delta
 		ui.set_timer_seconds(elapsed_time)
 	_update_guide_banner()
+	# Keep this run on the projector's "Now playing" panel while alive.
+	if not is_edit_mode and is_running_timer and _is_live_run():
+		_live_ping_timer += delta
+		if _live_ping_timer >= 8.0:
+			_live("ping")
 
 	if not is_edit_mode and not _cinema_active and is_instance_valid(player):
 		var target_zoom := WIN_ZOOM if player.has_won else PLAY_ZOOM
@@ -487,6 +494,8 @@ func toggle_mode() -> void:
 
 
 func _enter_edit_mode() -> void:
+	if not is_edit_mode:
+		_live("quit")
 	is_edit_mode = true
 	ui.hide_step_banner()
 	is_running_timer = false
@@ -527,6 +536,7 @@ func _enter_play_mode() -> void:
 	elapsed_time = 0.0
 	coins_collected = 0
 	total_coins = level.count_coins()
+	_live("start")
 	run_deaths = 0
 	ui.set_timer_seconds(0.0)
 	ui.set_coin_count(0, total_coins)
@@ -765,6 +775,7 @@ func _on_coin_collected() -> void:
 
 func _on_player_died(death_pos: Vector2) -> void:
 	run_deaths += 1
+	_live("death")
 	level.add_death_dot(death_pos)
 	_death_particles.position = death_pos
 	_death_particles.restart()
@@ -776,6 +787,7 @@ func _on_player_died(death_pos: Vector2) -> void:
 
 func _on_player_won() -> void:
 	is_running_timer = false
+	_live("clear")
 	is_verified_clear = true
 	var net_time := maxf(0.0, elapsed_time - float(coins_collected) * COIN_TIME_BONUS)
 
@@ -885,6 +897,18 @@ func _update_guide_banner() -> void:
 		ui.show_step_banner(str(caps[zone]["title"]), str(caps[zone]["text"]), Level.GUIDE_COLORS[zone])
 
 
+# Only runs on a RIVAL level in the joined session show on the projector.
+func _is_live_run() -> bool:
+	return current_online_level_id > 0 and not session_code.is_empty() and not team_name.is_empty() \
+		and current_online_level_author.strip_edges().to_lower() != team_name.strip_edges().to_lower()
+
+
+func _live(event: String) -> void:
+	if _is_live_run():
+		online.send_activity(session_code, team_name, current_online_level_id, event)
+		_live_ping_timer = 0.0
+
+
 func _load_team() -> void:
 	var f := FileAccess.open("user://team.json", FileAccess.READ)
 	if f != null:
@@ -954,12 +978,21 @@ func _on_publish_confirmed(title: String, author: String) -> void:
 
 func _on_online_level_published(ok: bool, info: Dictionary) -> void:
 	if not ok:
-		ui.show_toast("Publish failed — is server running?")
+		var detail := str(info.get("detail", ""))
+		if detail.is_empty():
+			detail = "Publish failed: check your internet connection."
+		ui.show_toast(detail)
+		juice.event("deny")
 		return
 	current_online_level_id = int(info.get("id", -1))
 	current_level_name = str(info.get("title", "Published Level"))
 	_unlock_achievement("architect", "Architect", "Publish a level online")
-	ui.show_toast("Published! Level #%d" % current_online_level_id)
+	if bool(info.get("replaced", false)):
+		ui.show_toast("Updated your team's level. Every team can play it now!")
+	elif not session_code.is_empty():
+		ui.show_toast("Published! Every team in %s can play it now." % session_code)
+	else:
+		ui.show_toast("Published! Level #%d" % current_online_level_id)
 	juice.event("publish")
 
 
@@ -984,6 +1017,7 @@ func _on_online_level_loaded(info: Dictionary) -> void:
 	jump_tiles = level.load_from_dict(data)
 	ui.set_theme_name(Level.THEME_NAMES[level.current_theme])
 	current_online_level_id = int(info.get("id", -1))
+	current_online_level_author = str(info.get("author", ""))
 	current_level_name = str(info.get("title", "Online Level"))
 	is_verified_clear = true
 	ui.set_jump_slider_value(jump_tiles)

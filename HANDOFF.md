@@ -103,3 +103,10 @@
 - Every level has `Level.BUDGET = 100` points; costs in `Level.TILE_COST` (Spikes 2, Spring 4, Crumble 2, Mover 6, Ice 1, Switch 4, Gate 2, Walker 7, Flyer 15; Ground/Flag/Start/Coin free, coins still max 3). `place_tile` refuses tiles the budget can't cover (`budget_exceeded`), swaps to cheaper tiles are always allowed, Undo/erase refund. Palette shows costs + "Budget N left"; unaffordable tiles fade. Publishing an over-budget level is blocked (client side only; server does not check).
 - Example levels fit the budget: Springs 50, Enemies 94, Final Test 78. The built-in demo level uses 87.
 - Menu > New Empty Level: floor + Start + Flag, 0 points used (Undo restores the previous level).
+
+## 9. Live competition board (added 2026-12-11, faculty request)
+- One level per team per session: publishing again replaces the team's level; once another team has a score on it, it is locked (HTTP 409, message shown in-game).
+- `POST /sessions/{code}/activity` {team, level_id, event: start|ping|death|clear|quit}: the game reports runs on RIVAL levels (start on PLAY, death, clear, quit on leaving play, ping every 8 s). Kept in memory (`_LIVE`), so a server restart only clears the "Now Playing" panel.
+- `/sessions/{code}/standings` now also returns `live` (now playing, falls, timer) and `feed` (recent clears, `record` = new best on that level).
+- `/display?session=CODE`: refreshes every 1.2 s; ranking rows slide on rank changes with ▲/▼ and flash when a team improves; Now Playing panel; Latest Clears feed; NEW RECORD / NEW LEADER pop-ups; "Reveal winner" button (or press W) → 3-2-1 countdown + top-3 podium with confetti (Esc closes).
+- Rehearsed with the real server + game: 4 teams, republish/lock, live panel, penalties, final ranking all correct.

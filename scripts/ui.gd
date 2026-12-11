@@ -940,7 +940,7 @@ func _build_popups() -> void:
 	_publish_popup.add_child(pub_vbox)
 
 	var pub_title := Label.new()
-	pub_title.text = "Publish Level Online"
+	pub_title.text = "Publish for all teams"
 	pub_title.add_theme_font_size_override("font_size", 22)
 	pub_title.add_theme_color_override("font_color", Color.WHITE)
 	pub_vbox.add_child(pub_title)
@@ -1207,7 +1207,7 @@ func _build_popups() -> void:
 	_add_menu_btn(menu_list, "Example Level: Enemies", func(): _menu_popup.visible = false; lesson_requested.emit("Enemies"))
 	_add_menu_btn(menu_list, "Final Test (Springs + Enemies)", func(): _menu_popup.visible = false; lesson_requested.emit("Final Test"))
 	_add_menu_btn(menu_list, "Browse Levels", func(): _menu_popup.visible = false; browse_requested.emit())
-	_add_menu_btn(menu_list, "Publish Level", func(): _menu_popup.visible = false; publish_menu_requested.emit())
+	_add_menu_btn(menu_list, "Publish (share with all teams)", func(): _menu_popup.visible = false; publish_menu_requested.emit())
 	_add_menu_btn(menu_list, "Leaderboard", func(): _menu_popup.visible = false; leaderboard_requested.emit(-1))
 	_add_menu_btn(menu_list, "Save Local", func(): _menu_popup.visible = false; _open_save_popup())
 	_add_menu_btn(menu_list, "Load Local", func(): _menu_popup.visible = false; load_menu_requested.emit())

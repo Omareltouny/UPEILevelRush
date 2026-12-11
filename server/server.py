@@ -1,6 +1,8 @@
 import json
 import os
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
@@ -119,6 +121,11 @@ def _ensure_session_column() -> None:
                 conn.execute("ALTER TABLE levels ADD COLUMN session_code TEXT NOT NULL DEFAULT ''")
 
 
+def _team_key(name: Any) -> str:
+    """Team names match regardless of case and extra spaces."""
+    return " ".join(str(name or "").split()).lower()
+
+
 def _norm_code(code: str) -> str:
     """Session codes are case-insensitive letters/digits, max 16."""
     return "".join(ch for ch in (code or "").upper() if ch.isalnum())[:16]
@@ -193,7 +200,36 @@ def get_level(level_id: int):
 @app.post("/levels")
 def publish_level(req: PublishLevelRequest):
     now = datetime.now(timezone.utc).isoformat()
+    code = _norm_code(req.session_code)
+    title = req.title.strip()
+    author = req.author.strip()
     with get_db() as conn:
+        # In a workshop session each team has ONE level. Publishing again
+        # replaces it, but only until another team has played it (otherwise a
+        # team could wipe its rivals' times by re-publishing).
+        if code:
+            mine = [
+                r for r in _exec(conn, "SELECT id, author FROM levels WHERE session_code = ?", (code,)).fetchall()
+                if _team_key(r["author"]) == _team_key(author)
+            ]
+            if mine:
+                level_id = int(mine[0]["id"])
+                players = _exec(conn, "SELECT player FROM scores WHERE level_id = ?", (level_id,)).fetchall()
+                if any(_team_key(p["player"]) != _team_key(author) for p in players):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Your level is locked: other teams have already played it.",
+                    )
+                _exec(
+                    conn,
+                    "UPDATE levels SET title = ?, theme = ?, coin_count = ?, data_json = ?, created_at = ? WHERE id = ?",
+                    (title, req.theme, req.coin_count, json.dumps(req.data), now, level_id),
+                )
+                _exec(conn, "DELETE FROM scores WHERE level_id = ?", (level_id,))
+                return {
+                    "id": level_id, "title": title, "author": author, "theme": req.theme,
+                    "coin_count": req.coin_count, "session_code": code, "replaced": True,
+                }
         if USE_PG:
             row = _exec(
                 conn,
@@ -202,7 +238,7 @@ def publish_level(req: PublishLevelRequest):
                 VALUES (?, ?, ?, ?, 0, ?, ?, ?)
                 RETURNING id
                 """,
-                (req.title.strip(), req.author.strip(), req.theme, req.coin_count, json.dumps(req.data), now, _norm_code(req.session_code)),
+                (title, author, req.theme, req.coin_count, json.dumps(req.data), now, code),
             ).fetchone()
             new_id = row["id"]
         else:
@@ -212,16 +248,12 @@ def publish_level(req: PublishLevelRequest):
                 INSERT INTO levels (title, author, theme, coin_count, plays, data_json, created_at, session_code)
                 VALUES (?, ?, ?, ?, 0, ?, ?, ?)
                 """,
-                (req.title.strip(), req.author.strip(), req.theme, req.coin_count, json.dumps(req.data), now, _norm_code(req.session_code)),
+                (title, author, req.theme, req.coin_count, json.dumps(req.data), now, code),
             )
             new_id = cur.lastrowid
         return {
-            "id": new_id,
-            "title": req.title.strip(),
-            "author": req.author.strip(),
-            "theme": req.theme,
-            "coin_count": req.coin_count,
-            "session_code": _norm_code(req.session_code),
+            "id": new_id, "title": title, "author": author, "theme": req.theme,
+            "coin_count": req.coin_count, "session_code": code, "replaced": False,
         }
 
 
@@ -328,6 +360,71 @@ def team_leaderboard():
     return {"teams": ranked, "levels": [dict(r) for r in level_rows]}
 
 
+# Live "now playing" activity for the projector. Kept in memory: it only
+# matters while a session is running (a server restart just clears it).
+LIVE_TTL_SEC = 25.0       # drop a player who has gone quiet
+LIVE_CLEARED_SHOW_SEC = 6.0
+_LIVE: dict[str, dict[str, dict[str, Any]]] = {}
+_LIVE_LOCK = threading.Lock()
+
+
+class ActivityRequest(BaseModel):
+    team: str = Field(min_length=1, max_length=32)
+    level_id: int
+    event: str = Field(pattern="^(start|ping|death|clear|quit)$")
+
+
+@app.post("/sessions/{code}/activity")
+def post_activity(code: str, req: ActivityRequest):
+    code = _norm_code(code)
+    if not code:
+        raise HTTPException(status_code=400, detail="Missing session code")
+    k = _team_key(req.team)
+    now = time.time()
+    with _LIVE_LOCK:
+        sess = _LIVE.setdefault(code, {})
+        cur = sess.get(k)
+        if req.event == "quit":
+            sess.pop(k, None)
+            return {"ok": True}
+        if req.event == "start" or cur is None or cur["level_id"] != req.level_id:
+            with get_db() as conn:
+                lv = _exec(conn, "SELECT title, author FROM levels WHERE id = ?", (req.level_id,)).fetchone()
+            if lv is None:
+                raise HTTPException(status_code=404, detail="Level not found")
+            cur = {
+                "team": " ".join(req.team.split()), "level_id": req.level_id,
+                "title": lv["title"], "author": lv["author"],
+                "deaths": 0, "started": now, "last": now, "state": "playing",
+            }
+        if req.event == "death":
+            cur["deaths"] += 1
+        elif req.event == "clear":
+            cur["state"] = "cleared"
+        cur["last"] = now
+        sess[k] = cur
+    return {"ok": True}
+
+
+def _live_players(code: str) -> list[dict[str, Any]]:
+    now = time.time()
+    out = []
+    with _LIVE_LOCK:
+        sess = _LIVE.get(code, {})
+        for k in list(sess.keys()):
+            p = sess[k]
+            idle = now - p["last"]
+            if idle > LIVE_TTL_SEC or (p["state"] == "cleared" and idle > LIVE_CLEARED_SHOW_SEC):
+                del sess[k]
+                continue
+            out.append({
+                "team": p["team"], "level_id": p["level_id"], "title": p["title"], "author": p["author"],
+                "deaths": p["deaths"], "seconds": round(now - p["started"], 1), "state": p["state"],
+            })
+    out.sort(key=lambda p: -p["seconds"])
+    return out
+
+
 PENALTY_SEC = 60.0
 PENALTY_MARGIN_SEC = 10.0
 
@@ -355,7 +452,7 @@ def session_standings(code: str):
             marks = ",".join("?" * len(ids))
             scores = _exec(
                 conn,
-                f"SELECT level_id, player, raw_time, coins, net_time FROM scores WHERE level_id IN ({marks})",
+                f"SELECT id, level_id, player, raw_time, coins, net_time, created_at FROM scores WHERE level_id IN ({marks}) ORDER BY id ASC",
                 tuple(ids),
             ).fetchall()
 
@@ -425,7 +522,35 @@ def session_standings(code: str):
     teams.sort(key=lambda t: (t["total_time"], -t["cleared"], t["team"].lower()))
     for i, t in enumerate(teams):
         t["rank"] = i + 1
-    return {"session": code, "penalty_sec": PENALTY_SEC, "teams": teams, "levels": level_out}
+
+    # Recent clears on rival levels, newest first; "record" = new best on that level.
+    level_by_id = {int(lv["id"]): lv for lv in levels}
+    best_so_far: dict[int, float] = {}
+    feed = []
+    now_dt = datetime.now(timezone.utc)
+    for sc in scores:
+        lid = int(sc["level_id"])
+        lv = level_by_id.get(lid)
+        if lv is None or _team_key(sc["player"]) == key(lv["author"]):
+            continue
+        net = float(sc["net_time"])
+        record = lid not in best_so_far or net < best_so_far[lid]
+        if record:
+            best_so_far[lid] = net
+        try:
+            ago = (now_dt - datetime.fromisoformat(str(sc["created_at"]))).total_seconds()
+        except ValueError:
+            ago = None
+        feed.append({
+            "id": int(sc["id"]), "team": names.get(_team_key(sc["player"]), sc["player"]),
+            "level": lv["title"], "author": lv["author"], "net": net,
+            "coins": int(sc["coins"]), "record": record, "ago": ago,
+        })
+    feed.reverse()
+    return {
+        "session": code, "penalty_sec": PENALTY_SEC, "teams": teams, "levels": level_out,
+        "feed": feed[:12], "live": _live_players(code),
+    }
 
 
 @app.get("/display", response_class=HTMLResponse)

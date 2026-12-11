@@ -68,7 +68,7 @@ func publish_level(title: String, author: String, theme: int, coin_count: int, l
 		if ok and data is Dictionary:
 			level_published.emit(true, data)
 		else:
-			level_published.emit(false, {})
+			level_published.emit(false, data if data is Dictionary else {})
 	)
 
 
@@ -97,6 +97,14 @@ func submit_score(level_id: int, player_name: String, raw_time: float, coins: in
 	)
 
 
+# Live "now playing" updates for the projector. Fire and forget.
+func send_activity(session_code: String, team: String, level_id: int, event: String) -> void:
+	if session_code.is_empty() or team.is_empty() or level_id <= 0:
+		return
+	var payload := {"team": team, "level_id": level_id, "event": event}
+	_send_json_request(HTTPClient.METHOD_POST, "/sessions/%s/activity" % session_code.uri_encode(), payload, func(_ok: bool, _data: Variant): pass)
+
+
 func _send_json_request(method: HTTPClient.Method, path: String, payload: Dictionary, callback: Callable) -> void:
 	var req := HTTPRequest.new()
 	req.timeout = 8.0
@@ -104,7 +112,9 @@ func _send_json_request(method: HTTPClient.Method, path: String, payload: Dictio
 	req.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray):
 		req.queue_free()
 		if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
-			callback.call(false, null)
+			# Pass the server's error message along (e.g. a locked level).
+			var err_body: Variant = JSON.parse_string(body.get_string_from_utf8()) if body.size() > 0 else null
+			callback.call(false, err_body)
 			return
 		var text := body.get_string_from_utf8()
 		var parsed: Variant = JSON.parse_string(text)
