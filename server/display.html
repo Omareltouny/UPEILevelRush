@@ -82,7 +82,7 @@
   .step .medal { font-size: 54px; }
   @keyframes rise { from { transform: translateY(120%); opacity: 0; } }
   .confetti { position: absolute; top: -20px; width: 10px; height: 16px; animation: fall linear forwards; }
-  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+  @keyframes fall { 85% { opacity: 1; } to { transform: translateY(120vh) rotate(720deg); opacity: 0; } }
   #reveal .close { position: absolute; bottom: 20px; color: var(--muted); font-size: 14px; }
 
   .ask { max-width: 540px; margin: 12vh auto; text-align: center; }
