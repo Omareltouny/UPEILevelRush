@@ -278,6 +278,21 @@ def health():
     return {"ok": True, "storage": "postgres" if USE_PG else "sqlite"}
 
 
+_TILE_COST = {2: 2, 3: 4, 6: 2, 7: 6, 8: 1, 9: 4, 10: 2, 12: 7, 13: 15}
+
+
+def _calc_budget(data_json: str) -> int:
+    try:
+        data = json.loads(data_json or "{}")
+        total = 0
+        for row in data.get("grid", []):
+            for v in row:
+                total += _TILE_COST.get(int(v), 0)
+        return total
+    except Exception:
+        return 0
+
+
 @app.get("/levels")
 def list_levels(session: str = ""):
     code = _norm_code(session)
@@ -287,7 +302,7 @@ def list_levels(session: str = ""):
         rows = _exec(
             conn,
             f"""
-            SELECT l.id, l.title, l.author, l.theme, l.coin_count, l.plays, l.created_at, l.session_code,
+            SELECT l.id, l.title, l.author, l.theme, l.coin_count, l.plays, l.created_at, l.session_code, l.data_json,
                    (SELECT s.net_time FROM scores s WHERE s.level_id = l.id ORDER BY s.net_time ASC, s.raw_time ASC LIMIT 1) AS best_net_time,
                    (SELECT s.player FROM scores s WHERE s.level_id = l.id ORDER BY s.net_time ASC, s.raw_time ASC LIMIT 1) AS best_player
             FROM levels l
@@ -297,7 +312,12 @@ def list_levels(session: str = ""):
             """,
             params,
         ).fetchall()
-        return {"levels": [dict(r) for r in rows]}
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["budget"] = _calc_budget(d.pop("data_json", "{}"))
+            out.append(d)
+        return {"levels": out}
 
 
 @app.get("/levels/{level_id}")

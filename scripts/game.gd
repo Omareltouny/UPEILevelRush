@@ -59,6 +59,13 @@ var _drag_moved := false
 var _palette_dragging := false
 var _palette_drag_tile: int = -1
 var _published_count := 0
+var _my_published_level_id := -1
+var _my_published_level_title := ""
+var _rondo_queue: Array = []
+var _rondo_index := -1
+var _rondo_active := false
+var _fetching_for_board := false
+var _suppress_next_board_popup := false
 var _edit_cam_pos := Vector2(640.0, 360.0)
 var _edit_zoom := 1.0
 # Two-finger pan / pinch zoom in the editor (works with any tool selected).
@@ -125,10 +132,7 @@ func _ready() -> void:
 	online.sessions_fetched.connect(func(sessions: Array):
 		ui.set_available_sessions(sessions)
 	)
-	online.levels_fetched.connect(func(levels: Array):
-		var header := ("Session %s levels" % session_code) if not session_code.is_empty() else "Community Levels"
-		ui.show_browse_popup(levels, header, team_name)
-	)
+	online.levels_fetched.connect(_on_levels_fetched_for_rondo_or_board)
 	ui.join_requested.connect(func():
 		online.fetch_sessions()
 		ui.show_join_popup(team_name, session_code)
@@ -161,8 +165,16 @@ func _ready() -> void:
 	_load_team()
 	online.level_loaded.connect(_on_online_level_loaded)
 	online.level_published.connect(_on_online_level_published)
-	online.scores_fetched.connect(func(_lid: int, scores: Array): ui.show_leaderboard_popup(current_level_name, scores))
-	online.score_submitted.connect(func(_lid: int, scores: Array): ui.show_leaderboard_popup(current_level_name, scores))
+	online.scores_fetched.connect(func(_lid: int, scores: Array):
+		var title := _my_published_level_title if not _my_published_level_title.is_empty() else current_level_name
+		ui.show_leaderboard_popup(title, scores)
+	)
+	online.score_submitted.connect(func(_lid: int, scores: Array):
+		if _suppress_next_board_popup:
+			_suppress_next_board_popup = false
+			return
+		ui.show_leaderboard_popup(current_level_name, scores)
+	)
 	online.request_failed.connect(func(msg: String): ui.show_toast(msg))
 	level.coin_collected.connect(_on_coin_collected)
 	level.budget_changed.connect(func(used: int, budget: int): ui.set_budget(used, budget))
@@ -901,12 +913,30 @@ func _on_player_won() -> void:
 		}
 		if not team_name.is_empty():
 			# Workshop: the run counts for the joined team automatically.
+			if _rondo_active:
+				_suppress_next_board_popup = true
 			_on_score_name_submitted(team_name)
 			ui.show_toast("Saved for %s: %s, %d/%d coins" % [team_name, GameUI.format_time(net_time), coins_collected, total_coins])
 		else:
 			ui.show_score_popup(
 				"Net %s  |  %d/%d Coins" % [GameUI.format_time(net_time), coins_collected, total_coins],
 				_last_player_name
+			)
+
+	if _rondo_active and current_online_level_id > 0:
+		_rondo_index += 1
+		if _rondo_index < _rondo_queue.size():
+			var next_lv: Dictionary = _rondo_queue[_rondo_index]
+			ui.show_toast("Next in Rondo (%d/%d): %s" % [_rondo_index + 1, _rondo_queue.size(), str(next_lv.get("title", "Level"))])
+			get_tree().create_timer(1.6).timeout.connect(func():
+				if _rondo_active and _rondo_index < _rondo_queue.size():
+					online.fetch_level(int(next_lv.get("id", -1)))
+			)
+		else:
+			_rondo_active = false
+			ui.show_toast("Rondo complete! You beat all %d rival levels!" % _rondo_queue.size())
+			get_tree().create_timer(1.6).timeout.connect(func():
+				_on_leaderboard_requested(-1)
 			)
 
 	if is_instance_valid(player):
@@ -1094,6 +1124,8 @@ func _on_online_level_published(ok: bool, info: Dictionary) -> void:
 		return
 	current_online_level_id = int(info.get("id", -1))
 	current_level_name = str(info.get("title", "Published Level"))
+	_my_published_level_id = current_online_level_id
+	_my_published_level_title = current_level_name
 	_unlock_achievement("architect", "Architect", "Publish a level online")
 	if bool(info.get("replaced", false)):
 		ui.show_toast("Updated your team's level. Every team can play it now!")
@@ -1107,8 +1139,50 @@ func _on_online_level_published(ok: bool, info: Dictionary) -> void:
 func _on_browse_requested() -> void:
 	if not _require_team(_on_browse_requested):
 		return
-	ui.show_toast("Loading session %s levels..." % session_code)
+	_fetching_for_board = false
+	ui.show_toast("Starting Rondo for session %s..." % session_code)
 	online.fetch_levels(session_code)
+
+
+func _on_levels_fetched_for_rondo_or_board(levels: Array) -> void:
+	var my_key := team_name.strip_edges().to_lower()
+	var rivals: Array = []
+	for lv in levels:
+		if not (lv is Dictionary):
+			continue
+		var author_key := str(lv.get("author", "")).strip_edges().to_lower()
+		if author_key == my_key:
+			_my_published_level_id = int(lv.get("id", -1))
+			_my_published_level_title = str(lv.get("title", ""))
+		else:
+			rivals.append(lv)
+
+	if _fetching_for_board:
+		_fetching_for_board = false
+		if _my_published_level_id <= 0:
+			ui.show_toast("Publish your own level first to view its Leaderboard!")
+			return
+		online.fetch_scores(_my_published_level_id)
+		return
+
+	if rivals.is_empty():
+		_rondo_active = false
+		ui.show_toast("No rival levels published yet in %s!" % session_code)
+		return
+
+	rivals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ba := int(a.get("budget", 0))
+		var bb := int(b.get("budget", 0))
+		if ba != bb:
+			return ba < bb
+		return int(a.get("id", 0)) < int(b.get("id", 0))
+	)
+	_rondo_queue = rivals
+	_rondo_index = 0
+	_rondo_active = true
+	var first_lv: Dictionary = _rondo_queue[0]
+	ui.show_toast("Rondo 1/%d: %s (Budget %d)" % [_rondo_queue.size(), str(first_lv.get("title", "Level")), int(first_lv.get("budget", 0))])
+	online.fetch_level(int(first_lv.get("id", -1)))
 
 
 func _on_online_level_requested(level_id: int) -> void:
@@ -1134,12 +1208,14 @@ func _on_online_level_loaded(info: Dictionary) -> void:
 	_enter_play_mode()
 
 
-func _on_leaderboard_requested(level_id: int) -> void:
-	var target_id := level_id if level_id > 0 else current_online_level_id
-	if target_id <= 0:
-		ui.show_toast("Load or publish an online level to view its Leaderboard!")
+func _on_leaderboard_requested(_level_id: int) -> void:
+	if not _require_team(func(): _on_leaderboard_requested(-1)):
 		return
-	online.fetch_scores(target_id)
+	if _my_published_level_id <= 0:
+		_fetching_for_board = true
+		online.fetch_levels(session_code)
+		return
+	online.fetch_scores(_my_published_level_id)
 
 
 func _on_score_name_submitted(player_name: String) -> void:
