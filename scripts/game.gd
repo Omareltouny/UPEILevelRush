@@ -51,6 +51,14 @@ var _left_dragging := false
 var _right_dragging := false
 var _mid_dragging := false
 var _pan_dragging := false
+var _pan_or_tap := false
+var _empty_press_pos := Vector2.ZERO
+var _dragging_tile: int = -1
+var _drag_source_cell := Vector2i(-1, -1)
+var _drag_moved := false
+var _palette_dragging := false
+var _palette_drag_tile: int = -1
+var _published_count := 0
 var _edit_cam_pos := Vector2(640.0, 360.0)
 var _edit_zoom := 1.0
 # Two-finger pan / pinch zoom in the editor (works with any tool selected).
@@ -114,12 +122,22 @@ func _ready() -> void:
 	ui.undo_requested.connect(_on_undo_requested)
 	ui.editor_zoom_cycle_requested.connect(_on_editor_zoom_cycle)
 
+	online.sessions_fetched.connect(func(sessions: Array):
+		ui.set_available_sessions(sessions)
+	)
 	online.levels_fetched.connect(func(levels: Array):
 		var header := ("Session %s levels" % session_code) if not session_code.is_empty() else "Community Levels"
 		ui.show_browse_popup(levels, header, team_name)
 	)
-	ui.join_requested.connect(func(): ui.show_join_popup(team_name, session_code))
+	ui.join_requested.connect(func():
+		online.fetch_sessions()
+		ui.show_join_popup(team_name, session_code)
+	)
 	ui.join_submitted.connect(_on_join_submitted)
+	ui.palette_drag_started.connect(_on_palette_drag_started)
+	ui.palette_drag_moved.connect(_on_palette_drag_moved)
+	ui.palette_drag_ended.connect(_on_palette_drag_ended)
+	online.fetch_sessions()
 	ui.guide_toggle_requested.connect(func():
 		level.guide_on = not level.guide_on
 		level.queue_redraw()
@@ -417,20 +435,51 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.pressed and mb.position.y < ui.get_top_bar_height():
+		if mb.pressed and ui.is_point_over_bars(mb.position):
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				if ui.get_edit_tool() == GameUI.EditTool.PAN:
-					_pan_dragging = true
-				else:
+				_budget_warned = false
+				if ui.get_edit_tool() == GameUI.EditTool.ERASE:
 					level.push_undo()
 					_left_dragging = true
-					_budget_warned = false
-					_apply_edit_at_mouse(false)
+					_apply_edit_at_mouse(true)
+				else:
+					var cell := level.screen_to_cell(level.get_local_mouse_position())
+					var existing: int = level.grid[cell.y][cell.x] if level.in_bounds(cell) else Level.Tile.EMPTY
+					if existing != Level.Tile.EMPTY and existing != Level.Tile.START:
+						# Pick up existing tile to drag & drop it elsewhere
+						_dragging_tile = existing
+						_drag_source_cell = cell
+						_drag_moved = false
+						_empty_press_pos = mb.position
+						level.selected_tile = existing
+					else:
+						# Empty cell: drag (>6px) pans the view; tap/click (<6px) places selected tile
+						_pan_or_tap = true
+						_pan_dragging = false
+						_empty_press_pos = mb.position
 			else:
+				if _dragging_tile != -1:
+					if _drag_moved:
+						var drop_cell := level.screen_to_cell(level.get_local_mouse_position())
+						if level.in_bounds(drop_cell) and not ui.is_point_over_bars(mb.position):
+							level.push_undo()
+							level.erase_tile(_drag_source_cell)
+							level.place_tile(drop_cell, _dragging_tile)
+							juice.event("place", Vector2.INF, float(_dragging_tile))
+							is_verified_clear = false
+							current_online_level_id = -1
+					_dragging_tile = -1
+					_drag_source_cell = Vector2i(-1, -1)
+					_drag_moved = false
+				elif _pan_or_tap:
+					if not _pan_dragging and not ui.is_point_over_bars(mb.position):
+						level.push_undo()
+						_apply_edit_at_mouse(false)
+					_pan_or_tap = false
+					_pan_dragging = false
 				_left_dragging = false
-				_pan_dragging = false
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			_right_dragging = mb.pressed
 			if mb.pressed:
@@ -443,14 +492,54 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_on_editor_scroll(192.0)
 	elif event is InputEventMouseMotion:
+		if _pan_or_tap and not _pan_dragging:
+			if event.position.distance_to(_empty_press_pos) > 6.0:
+				_pan_dragging = true
+		if _dragging_tile != -1 and not _drag_moved:
+			if event.position.distance_to(_empty_press_pos) > 6.0:
+				_drag_moved = true
 		if _mid_dragging or _pan_dragging:
 			_edit_cam_pos = _clamp_cam_pos(_edit_cam_pos - event.relative / _edit_zoom, Vector2(_edit_zoom, _edit_zoom))
 		var local_pos := level.get_local_mouse_position()
 		level.set_hover_cell(level.screen_to_cell(local_pos))
 		if _left_dragging:
-			_apply_edit_at_mouse(false)
+			_apply_edit_at_mouse(ui.get_edit_tool() == GameUI.EditTool.ERASE)
 		elif _right_dragging:
 			_apply_edit_at_mouse(true)
+
+
+func _on_palette_drag_started(tile_type: int, _screen_pos: Vector2) -> void:
+	if not is_edit_mode:
+		return
+	_palette_dragging = true
+	_palette_drag_tile = tile_type
+	level.selected_tile = tile_type
+	ui.set_edit_tool(GameUI.EditTool.DESIGN)
+
+
+func _on_palette_drag_moved(screen_pos: Vector2) -> void:
+	if not _palette_dragging or not is_edit_mode:
+		return
+	if ui.is_point_over_bars(screen_pos):
+		level.set_hover_cell(Vector2i(-1, -1))
+		return
+	var local_pos := level.get_local_mouse_position()
+	level.set_hover_cell(level.screen_to_cell(local_pos))
+
+
+func _on_palette_drag_ended(screen_pos: Vector2) -> void:
+	if not _palette_dragging:
+		return
+	_palette_dragging = false
+	if not is_edit_mode or ui.is_point_over_bars(screen_pos):
+		level.set_hover_cell(Vector2i(-1, -1))
+		return
+	var cell := level.screen_to_cell(level.get_local_mouse_position())
+	if level.in_bounds(cell):
+		level.push_undo()
+		level.selected_tile = _palette_drag_tile
+		_budget_warned = false
+		_apply_edit_at_mouse(false)
 
 
 func add_shake(strength: float, duration: float) -> void:
@@ -920,7 +1009,11 @@ func _load_team() -> void:
 
 
 func _on_join_submitted(team: String, code: String) -> void:
-	team_name = team.strip_edges().left(24)
+	var clean_team := team.strip_edges().left(24)
+	if GameUI.is_inappropriate_name(clean_team):
+		ui.show_join_popup(clean_team, code, "Please choose an appropriate team name.")
+		return
+	team_name = clean_team
 	session_code = GameUI.clean_session_code(code)
 	_last_player_name = team_name
 	var f := FileAccess.open("user://team.json", FileAccess.WRITE)
@@ -939,20 +1032,35 @@ func _require_team(then: Callable) -> bool:
 	if not team_name.is_empty() and not session_code.is_empty():
 		return true
 	_after_join = then
-	ui.show_join_popup(team_name, session_code, "Join a session first.")
+	online.fetch_sessions()
+	ui.show_join_popup(team_name, session_code, "Create a team and select a session first.")
 	return false
 
 
+func _make_auto_level_name(team: String) -> String:
+	var safe := ""
+	for ch in team.strip_edges():
+		if (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_":
+			safe += ch
+		elif ch == " " or ch == "-":
+			safe += "_"
+	if safe.is_empty():
+		safe = "team"
+	_published_count += 1
+	return "%s_level%03d" % [safe, _published_count]
+
+
 func _on_publish_menu() -> void:
+	if not _require_team(_on_publish_menu):
+		return
 	if not is_verified_clear:
-		ui.show_toast("Beat your level once before publishing!")
+		ui.show_toast("Defeat your own level first before publishing!")
 		return
 	if level.budget_used() > Level.BUDGET:
 		ui.show_toast("This level is over the %d-point budget. Erase some tiles first." % Level.BUDGET)
 		return
-	if not _require_team(_on_publish_menu):
-		return
-	ui.show_publish_popup(team_name, true)
+	var auto_title := _make_auto_level_name(team_name)
+	_on_publish_confirmed(auto_title, team_name)
 
 
 func _on_publish_confirmed(title: String, author: String) -> void:

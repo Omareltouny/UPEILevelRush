@@ -262,6 +262,11 @@ function tickLive() {
 
 // ---------------------------------------------------------------- feed
 let feedSig = "";
+const seenFeedIds = new Set();
+let popShownAt = 0;
+let popTimer = null;
+let popNextTimer = null;
+
 function renderFeed(feed) {
   const box = document.getElementById("feed");
   if (!feed.length) { box.innerHTML = '<div class="empty">No clears yet.</div>'; feedSig = ""; return; }
@@ -275,9 +280,12 @@ function renderFeed(feed) {
     (f.record ? '<span class="tag">NEW RECORD</span>' : "") + "</div>"
     ).join("");
   }
-  const maxId = Math.max(...feed.map(f => f.id));
-  if (!firstLoad) {
-    feed.filter(f => f.id > lastFeedId).reverse().forEach(f => {
+  const maxId = Math.max(...feed.map(f => Number(f.id) || 0));
+  if (firstLoad) {
+    feed.forEach(f => seenFeedIds.add(f.id));
+  } else {
+    feed.filter(f => f.id > lastFeedId && !seenFeedIds.has(f.id)).reverse().forEach(f => {
+      seenFeedIds.add(f.id);
       if (f.record) announce("NEW RECORD!", `${esc(f.team)} · ${esc(f.level)} · ${fmt(f.net)}`, "");
     });
   }
@@ -285,20 +293,32 @@ function renderFeed(feed) {
 }
 
 // ---------------------------------------------------------------- pop-ups
+function hidePop() {
+  const el = document.getElementById("pop");
+  el.classList.remove("show");
+  popShownAt = 0;
+}
 function announce(big, line, cls) {
   popQueue.push({ big, line, cls });
   if (!popBusy) nextPop();
 }
 function nextPop() {
+  clearTimeout(popTimer);
+  clearTimeout(popNextTimer);
   const p = popQueue.shift();
   const el = document.getElementById("pop");
-  if (!p) { popBusy = false; return; }
+  if (!p) { popBusy = false; hidePop(); return; }
   popBusy = true;
   el.className = p.cls || "";
   document.getElementById("popBig").textContent = p.big;
   document.getElementById("popLine").innerHTML = p.line;
-  requestAnimationFrame(() => el.classList.add("show"));
-  setTimeout(() => { el.classList.remove("show"); setTimeout(nextPop, 450); }, 3200);
+  void el.offsetWidth;
+  el.classList.add("show");
+  popShownAt = Date.now();
+  popTimer = setTimeout(() => {
+    hidePop();
+    popNextTimer = setTimeout(nextPop, 450);
+  }, 2800);
 }
 
 // ---------------------------------------------------------------- winner reveal
@@ -350,6 +370,11 @@ async function refresh() {
         "Lowest total time wins. Every rival level counts: an unbeaten level adds at least " + Math.round(latest.penalty_sec) + "s.";
     }
     firstLoad = false;
+    if (popShownAt && Date.now() - popShownAt > 4000) {
+      hidePop();
+      popBusy = false;
+      if (popQueue.length) nextPop();
+    }
   } catch (e) {}
 }
 

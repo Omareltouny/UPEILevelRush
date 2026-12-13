@@ -105,6 +105,15 @@ def init_db() -> None:
             )
             """,
         )
+        _exec(
+            conn,
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                code TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL
+            )
+            """,
+        )
 
 
     _ensure_session_column()
@@ -131,6 +140,81 @@ def _norm_code(code: str) -> str:
     return "".join(ch for ch in (code or "").upper() if ch.isalnum())[:16]
 
 
+def _register_session(conn, code: str) -> None:
+    if not code:
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    if USE_PG:
+        _exec(
+            conn,
+            "INSERT INTO sessions (code, created_at) VALUES (?, ?) ON CONFLICT (code) DO NOTHING",
+            (code, now),
+        )
+    else:
+        _exec(
+            conn,
+            "INSERT OR IGNORE INTO sessions (code, created_at) VALUES (?, ?)",
+            (code, now),
+        )
+
+
+_BAD_WORDS_EN_FRANCO = (
+    "fuck", "fck", "fuk", "shit", "bitch", "btch", "asshole", "bastard",
+    "dick", "cock", "pussy", "whore", "slut", "cunt", "nigger", "nigga",
+    "faggot", "retard", "porn", "sex", "nazi", "hitler", "kill", "rape",
+    "kosom", "kossom", "kosomak", "kosomk", "kossomak", "sharmoot", "sharmot",
+    "shrmot", "shrmoot", "khawal", "5awal", "a7a", "a7eh", "metnak", "mtnak",
+    "manyouk", "manyak", "manyaka", "zebb", "zebi", "zbi", "teez", "tiz",
+    "3ars", "ars", "labwa", "wes5", "weskha", "ebnelkalb", "ibnelkalb",
+    "ya5ty", "kalb", "7omar", "hmar", "kesem", "ksem", "zobr", "zobry",
+    "nik", "nayek", "mnayek", "sharmouta", "gahba", "kahba", "qa7ba",
+)
+_BAD_WORDS_AR = (
+    "كس", "كسم", "كسمك", "شرموط", "شرموطة", "خول", "متناك", "منيك",
+    "منيوك", "زب", "زبي", "طيز", "عرص", "وسخ", "وسخة", "قحبة",
+    "كلب", "حمار", "احا", "أحا", "يلعن", "ابن الكلب", "نيك", "لبوة",
+)
+
+
+def _norm_en_franco(s: str) -> str:
+    trans = str.maketrans({"@": "a", "4": "a", "1": "i", "!": "i", "0": "o", "$": "s", "5": "s", "8": "b"})
+    s = s.lower().translate(trans)
+    return "".join(ch for ch in s if ch.isalnum())
+
+
+def _norm_ar(s: str) -> str:
+    # Strip Arabic diacritics and tatweel, normalize alef/taa marbuta/alef maksura
+    out = []
+    for ch in s:
+        o = ord(ch)
+        if 0x064B <= o <= 0x065F or o == 0x0640 or o == 0x0670:
+            continue
+        if ch in ("أ", "إ", "آ"):
+            ch = "ا"
+        elif ch == "ة":
+            ch = "ه"
+        elif ch == "ى":
+            ch = "ي"
+        if not ch.isspace():
+            out.append(ch)
+    return "".join(out)
+
+
+def is_inappropriate_name(name: str) -> bool:
+    raw = (name or "").strip()
+    if not raw:
+        return True
+    ef = _norm_en_franco(raw)
+    for w in _BAD_WORDS_EN_FRANCO:
+        if w in ef:
+            return True
+    ar = _norm_ar(raw)
+    for w in _BAD_WORDS_AR:
+        if _norm_ar(w) in ar:
+            return True
+    return False
+
+
 init_db()
 
 
@@ -149,6 +233,44 @@ class SubmitScoreRequest(BaseModel):
     coins: int = Field(ge=0, le=3)
     total_coins: int = Field(ge=0, le=3)
     net_time: float = Field(ge=0.0)
+
+
+@app.get("/sessions")
+def list_sessions():
+    with get_db() as conn:
+        rows = _exec(
+            conn,
+            "SELECT code, created_at FROM sessions ORDER BY created_at DESC",
+        ).fetchall()
+        seen: list[str] = []
+        seen_set: set[str] = set()
+        for r in rows:
+            c = _norm_code(r["code"])
+            if c and c not in seen_set:
+                seen_set.add(c)
+                seen.append(c)
+        lvl_rows = _exec(
+            conn,
+            "SELECT DISTINCT session_code FROM levels WHERE session_code != '' ORDER BY session_code ASC",
+        ).fetchall()
+        for r in lvl_rows:
+            c = _norm_code(r["session_code"])
+            if c and c not in seen_set:
+                seen_set.add(c)
+                seen.append(c)
+    return {"sessions": seen}
+
+
+class ValidateTeamRequest(BaseModel):
+    team: str = Field(min_length=1, max_length=32)
+
+
+@app.post("/validate_team")
+def validate_team(req: ValidateTeamRequest):
+    team = req.team.strip()
+    if is_inappropriate_name(team):
+        raise HTTPException(status_code=400, detail="Please choose an appropriate team name.")
+    return {"ok": True, "team": team}
 
 
 @app.get("/health")
@@ -203,7 +325,10 @@ def publish_level(req: PublishLevelRequest):
     code = _norm_code(req.session_code)
     title = req.title.strip()
     author = req.author.strip()
+    if is_inappropriate_name(author):
+        raise HTTPException(status_code=400, detail="Please choose an appropriate team name.")
     with get_db() as conn:
+        _register_session(conn, code)
         # In a workshop session each team has ONE level. Publishing again
         # replaces it, but only until another team has played it (otherwise a
         # team could wipe its rivals' times by re-publishing).
@@ -554,8 +679,12 @@ def session_standings(code: str):
 
 
 @app.get("/display", response_class=HTMLResponse)
-def projector_display():
+def projector_display(session: str = ""):
     # Projector page: /display?session=CODE (asks for a code when missing).
+    code = _norm_code(session)
+    if code:
+        with get_db() as conn:
+            _register_session(conn, code)
     with open(os.path.join(BASE_DIR, "display.html"), encoding="utf-8") as f:
         return f.read()
 

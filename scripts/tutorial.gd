@@ -41,58 +41,21 @@ func stop() -> void:
 
 func _make_steps() -> Array:
 	var phone: bool = ui._is_mobile_layout
-	var paint_how := "Tap or drag on the level to paint." if phone else "Left-click to paint, right-click to erase, middle-drag or WASD to move the view, mouse wheel to scroll."
-	var move_how := "Hold the  <  and  >  pads to run and tap JUMP." if phone else "Run with A / D or the arrow keys, jump with Space, W or Up."
-	var where_menu := "Open Menu, then " if phone else "Press "
+	var design_how := "Drag tiles from the bottom bar onto the grid. Drag empty space to pan, or tap Erase to remove tiles." if phone else "Drag tiles from the palette onto the grid (or click to place). Drag empty space or middle-drag to pan; right-click or use Erase to remove tiles."
+	var move_how := "Use the on-screen arrows and JUMP button (you can swap their sides in Menu > Accessibility)." if phone else "Run with A / D or Arrow keys, and jump with Space, W, or Up."
 	return [
-		{"title": "Welcome to Level Rush!",
-		 "body": "Your team builds a level, proves it can be beaten, and publishes it. Then you race rival teams' levels for the fastest times.\n\nThis tour takes about a minute. Tap Next.",
-		 "target": ""},
-		{"title": "Join your team",
-		 "body": where_menu.replace("then ", "then choose ") + ("Team & Session" if phone else "the Team button") + ". Type your team name and the session code shown on the big screen. Your levels and scores count for your team.",
+		{"title": "1. Join Team & Session",
+		 "body": ("Open Menu > Team & Session" if phone else "Press Team") + ", pick your session from the dropdown, and enter an appropriate team name.",
 		 "target": "team"},
-		{"title": "Start fresh",
-		 "body": "Open the Menu and choose New Empty Level for a blank canvas: just a floor, the Start and the Flag, with all 100 budget points to spend.",
-		 "target": "menu"},
-		{"title": "1. Pick a tile",
-		 "body": "Choose what to build from this palette. " + ("Swipe it sideways to see every tile." if phone else "Number keys 1-0, Q and E pick tiles too.") + "\n\nEvery level has a 100-point budget. The number on a tile is its cost (Flyer 15, Walker 7, Spikes 2...). Ground is free. Spend wisely: that's game design!",
+		{"title": "2. Design Your Level",
+		 "body": design_how + "\n\nEvery level has a 100-point budget and needs a green Flag.",
 		 "target": "palette"},
-		{"title": "2. Paint, erase, move around",
-		 "body": "This button switches between Paint, Erase and Pan (drag to move the view). " + paint_how,
-		 "target": "tool"},
-		{"title": "3. Made a mistake?",
-		 "body": "Undo takes back your last changes.",
-		 "target": "undo"},
-		{"title": "4. Your level",
-		 "body": "The level is 3 screens wide. The pink block is the Start, and every level needs one green Flag as the goal. You can place up to 3 coins.",
-		 "target": ""},
-		{"title": "Tile guide (1 of 2)",
-		 "body": "Ground: solid floor and walls.\nSpikes: touch them and you're out.\nSpring: launches you up high.\nFlag: the finish line.\nCrumble: breaks shortly after you stand on it, then comes back.\nMover: a platform that slides side to side; ride it.",
-		 "target": "palette"},
-		{"title": "Tile guide (2 of 2)",
-		 "body": "Ice: slippery, hard to stop on.\nSwitch: step on it to open every Gate.\nGate: a wall until a Switch is pressed.\nCoin: grab it to improve your result (max 3).\nWalker: jump on its head to defeat it; touching its side is deadly.\nFlyer: the winged bat bobbing up and down. Avoid it!",
-		 "target": "palette"},
-		{"title": "Need ideas?",
-		 "body": "Great levels follow 4 steps: Introduce an idea safely, Develop it, add a Twist, then Conclude. Turn on the 4-Step Guide in the Menu to see the zones, or open an Example Level to see it done. The Final Test mixes both examples.",
-		 "target": "menu"},
-		{"title": "5. Test it",
-		 "body": "Press PLAY to try your level. " + move_how + " RETRY starts over.\n\nYou must reach the Flag once yourself before you can publish.",
+		{"title": "3. Test & Beat It",
+		 "body": "Press Play to test your level. " + move_how + "\n\nYou must beat your own level once before you can publish.",
 		 "target": "mode"},
-		{"title": "6. Time and coins",
-		 "body": "Your run time and coins show here. Faster runs with more coins rank higher.",
-		 "target": "timer"},
-		{"title": "7. Publish",
-		 "body": where_menu + "Publish. Give your level a title and your team name so rivals can find it.",
+		{"title": "4. Publish & Race",
+		 "body": "Press Publish to share your auto-named level ({team}_level001), then use Browse to race rival teams!",
 		 "target": "publish"},
-		{"title": "8. Race the rivals",
-		 "body": where_menu + "Browse to play other teams' levels. Every clear goes on that level's leaderboard.",
-		 "target": "browse"},
-		{"title": "9. Leaderboard",
-		 "body": where_menu + "Leaderboard to see the top times. The big screen shows the live team scoreboard too.",
-		 "target": "board"},
-		{"title": "You're ready!",
-		 "body": "Build, beat it, publish, then go take the top spot on rival levels.\n\nReplay this tour any time from " + ("Menu > How to Play." if phone else "the Help button."),
-		 "target": "help"},
 	]
 
 

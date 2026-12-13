@@ -4,6 +4,8 @@ class_name OnlineClient
 const DEFAULT_SERVER_URL := "http://127.0.0.1:8000"
 
 signal levels_fetched(levels: Array)
+signal sessions_fetched(sessions: Array)
+signal team_validated(ok: bool, message: String)
 signal level_loaded(level_info: Dictionary)
 signal level_published(ok: bool, info: Dictionary)
 signal scores_fetched(level_id: int, scores: Array)
@@ -34,6 +36,27 @@ func _ready() -> void:
 			f.close()
 			if not custom.is_empty():
 				server_url = custom.trim_suffix("/")
+
+
+func fetch_sessions() -> void:
+	_send_json_request(HTTPClient.METHOD_GET, "/sessions", {}, func(ok: bool, data: Variant):
+		if ok and data is Dictionary:
+			sessions_fetched.emit(data.get("sessions", []))
+		else:
+			sessions_fetched.emit([])
+	)
+
+
+func validate_team(team_name: String) -> void:
+	_send_json_request(HTTPClient.METHOD_POST, "/validate_team", {"team": team_name}, func(ok: bool, data: Variant):
+		if ok:
+			team_validated.emit(true, "")
+		else:
+			var msg := "Please choose an appropriate team name."
+			if data is Dictionary and data.has("detail"):
+				msg = str(data.get("detail"))
+			team_validated.emit(false, msg)
+	)
 
 
 func fetch_levels(session_code: String = "") -> void:

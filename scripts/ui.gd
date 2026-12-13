@@ -27,8 +27,11 @@ signal join_requested
 signal guide_toggle_requested
 signal new_level_requested
 signal lesson_requested(lesson_name: String)
+signal palette_drag_started(tile_type: int, screen_pos: Vector2)
+signal palette_drag_moved(screen_pos: Vector2)
+signal palette_drag_ended(screen_pos: Vector2)
 
-enum EditTool { PAINT = 0, ERASE = 1, PAN = 2 }
+enum EditTool { DESIGN = 0, ERASE = 1 }
 
 const BAR_HEIGHT := 92
 const FONT_SIZE := 20
@@ -66,7 +69,9 @@ var _menu_popup: PanelContainer
 var _menu_title: Label
 var _join_popup: PanelContainer
 var _join_team_input: LineEdit
-var _join_code_input: LineEdit
+var _join_session_dropdown: OptionButton
+var _available_sessions: Array = []
+var _pending_session_code := ""
 var _join_note: Label
 var _team_button: Button
 var _guide_menu_btn: Button
@@ -76,6 +81,17 @@ var _step_text: Label
 var _step_timer := 0.0
 var _menu_theme_btn: Button
 var _menu_zoom_btn: Button
+var _menu_swap_touch_btn: Button
+var _swap_touch_controls := false
+var _mobile_design_btn: Button
+var _mobile_play_btn: Button
+var _mobile_erase_btn: Button
+var _mobile_publish_btn: Button
+var _mobile_browse_btn: Button
+var _dragging_palette_tile: int = -1
+var _dragging_palette_idx: int = -1
+var _palette_drag_active := false
+var _palette_press_pos := Vector2.ZERO
 var _sound_button: Button
 var _help_button: Button
 var _tutorial: Control
@@ -162,7 +178,7 @@ var _pad_left: PanelContainer
 var _pad_right: PanelContainer
 var _pad_jump: PanelContainer
 var _pad_retry: PanelContainer
-var _edit_tool: int = EditTool.PAINT
+var _edit_tool: int = EditTool.DESIGN
 var _show_touch_controls := false
 var _touch_left := false
 var _touch_right := false
@@ -203,6 +219,26 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _dragging_palette_tile != -1:
+		if event is InputEventMouseMotion or event is InputEventScreenDrag:
+			var pos: Vector2 = event.position
+			if not _palette_drag_active and pos.distance_to(_palette_press_pos) > 8.0:
+				_palette_drag_active = true
+				set_selected_piece(_dragging_palette_idx)
+				piece_selected.emit(_dragging_palette_tile)
+				palette_drag_started.emit(_dragging_palette_tile, pos)
+			if _palette_drag_active:
+				palette_drag_moved.emit(pos)
+		elif (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed) or (event is InputEventScreenTouch and not event.pressed):
+			var pos: Vector2 = event.position
+			if _palette_drag_active:
+				palette_drag_ended.emit(pos)
+				get_viewport().set_input_as_handled()
+			_dragging_palette_tile = -1
+			_dragging_palette_idx = -1
+			_palette_drag_active = false
+			return
+
 	if event is InputEventScreenTouch:
 		var te := event as InputEventScreenTouch
 		if te.pressed and not _show_touch_controls:
@@ -322,6 +358,14 @@ func get_top_bar_height() -> float:
 	return _mobile_bar_h if _is_mobile_layout else float(BAR_HEIGHT)
 
 
+func is_point_over_bars(pos: Vector2) -> bool:
+	if _top_bar != null and _top_bar.visible and _top_bar.get_global_rect().has_point(pos):
+		return true
+	if _bottom_bar != null and _bottom_bar.visible and _bottom_bar.get_global_rect().has_point(pos):
+		return true
+	return false
+
+
 func _apply_responsive_scale() -> void:
 	var win := Vector2(DisplayServer.window_get_size())
 	if win.x <= 0.0 or win.y <= 0.0:
@@ -352,15 +396,22 @@ func _set_mobile_layout(mobile: bool) -> void:
 	_layout_touch_pads()
 	_layout_cleared_banner()
 	var desktop_only := [
-		_save_button, _load_button, _publish_button, _browse_button,
-		_board_button, _theme_button, _zoom_button, _full_button,
+		_mode_button, _save_button, _load_button, _publish_button, _browse_button,
+		_board_button, _theme_button, _tool_button, _undo_button, _zoom_button, _full_button,
 		_touch_toggle_button, _jump_lbl, _jump_slider, _jump_value_label,
 		_clear_dots_button, _help_button, _team_button,
 	]
 	for ctrl in desktop_only:
 		if ctrl != null:
 			ctrl.visible = not mobile
-	_menu_button.visible = true # desktop too: lessons + guide live in the Menu
+	var mobile_only := [
+		_mobile_design_btn, _mobile_publish_btn, _mobile_play_btn,
+		_mobile_erase_btn, _mobile_browse_btn,
+	]
+	for ctrl in mobile_only:
+		if ctrl != null:
+			ctrl.visible = mobile
+	_menu_button.visible = true # desktop too: extra options live in the Menu
 
 	if mobile:
 		# Phone landscape (~844x390 CSS) is short on height: slim both bars.
@@ -381,16 +432,14 @@ func _set_mobile_layout(mobile: bool) -> void:
 					continue
 				var w := 44.0 if pcb.text.length() == 1 else (76.0 if landscape else 84.0)
 				pcb.custom_minimum_size = Vector2(w, pal_h)
-		_mode_button.text = "PLAY" if _mode_button.text.begins_with("PLAY") else "EDIT"
-		_mode_button.custom_minimum_size = Vector2(68, btn_h)
-		var slim := _sound_button != null
-		_tool_button.custom_minimum_size = Vector2(66 if slim else 84, btn_h)
-		_undo_button.custom_minimum_size = Vector2(52 if slim else 56, btn_h)
-		_menu_button.custom_minimum_size = Vector2(58 if slim else 64, btn_h)
-		_coin_label.custom_minimum_size = Vector2(40, 0)
-		_timer_label.custom_minimum_size = Vector2(66, 0)
-		_timer_label.add_theme_font_size_override("font_size", 15)
-		_coin_label.add_theme_font_size_override("font_size", 14)
+		for mb in mobile_only:
+			if mb != null:
+				mb.custom_minimum_size = Vector2(58, btn_h)
+		_menu_button.custom_minimum_size = Vector2(56, btn_h)
+		_coin_label.custom_minimum_size = Vector2(36, 0)
+		_timer_label.custom_minimum_size = Vector2(62, 0)
+		_timer_label.add_theme_font_size_override("font_size", 14)
+		_coin_label.add_theme_font_size_override("font_size", 13)
 		if _pal_scroll.get_parent() != _bottom_bar:
 			_pal_scroll.reparent(_bottom_bar)
 			_pal_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -401,7 +450,7 @@ func _set_mobile_layout(mobile: bool) -> void:
 		if new_sizes:
 			_pal_scroll.offset_top = 6 if landscape else 8
 			_pal_scroll.offset_bottom = -6 if landscape else -8
-		_bottom_bar.visible = _mode_button.text == "PLAY"
+		_bottom_bar.visible = _mode_button.text.begins_with("PLAY")
 	else:
 		_top_bar.offset_bottom = BAR_HEIGHT
 		_mode_button.text = "PLAY [Tab]" if _mode_button.text.begins_with("PLAY") else "EDIT [Tab]"
@@ -474,6 +523,58 @@ func _build_ui() -> void:
 	_mode_button.add_theme_font_size_override("font_size", 16)
 	_mode_button.pressed.connect(func(): mode_toggle_requested.emit())
 	hbox.add_child(_mode_button)
+
+	# Mobile-only core buttons: Design, Publish, Play, Erase, Browse
+	_mobile_design_btn = Button.new()
+	_mobile_design_btn.text = "Design"
+	_mobile_design_btn.visible = false
+	_mobile_design_btn.focus_mode = Control.FOCUS_NONE
+	_mobile_design_btn.add_theme_font_size_override("font_size", 14)
+	_mobile_design_btn.pressed.connect(func():
+		set_edit_tool(EditTool.DESIGN)
+		if _mode_button.text.begins_with("EDIT"):
+			mode_toggle_requested.emit()
+	)
+	hbox.add_child(_mobile_design_btn)
+
+	_mobile_publish_btn = Button.new()
+	_mobile_publish_btn.text = "Publish"
+	_mobile_publish_btn.visible = false
+	_mobile_publish_btn.focus_mode = Control.FOCUS_NONE
+	_mobile_publish_btn.add_theme_font_size_override("font_size", 14)
+	_mobile_publish_btn.pressed.connect(func(): publish_menu_requested.emit())
+	hbox.add_child(_mobile_publish_btn)
+
+	_mobile_play_btn = Button.new()
+	_mobile_play_btn.text = "Play"
+	_mobile_play_btn.visible = false
+	_mobile_play_btn.focus_mode = Control.FOCUS_NONE
+	_mobile_play_btn.add_theme_font_size_override("font_size", 14)
+	_mobile_play_btn.pressed.connect(func():
+		if _mode_button.text.begins_with("PLAY"):
+			mode_toggle_requested.emit()
+	)
+	hbox.add_child(_mobile_play_btn)
+
+	_mobile_erase_btn = Button.new()
+	_mobile_erase_btn.text = "Erase"
+	_mobile_erase_btn.visible = false
+	_mobile_erase_btn.focus_mode = Control.FOCUS_NONE
+	_mobile_erase_btn.add_theme_font_size_override("font_size", 14)
+	_mobile_erase_btn.pressed.connect(func():
+		if _mode_button.text.begins_with("EDIT"):
+			mode_toggle_requested.emit()
+		set_edit_tool(EditTool.DESIGN if _edit_tool == EditTool.ERASE else EditTool.ERASE)
+	)
+	hbox.add_child(_mobile_erase_btn)
+
+	_mobile_browse_btn = Button.new()
+	_mobile_browse_btn.text = "Browse"
+	_mobile_browse_btn.visible = false
+	_mobile_browse_btn.focus_mode = Control.FOCUS_NONE
+	_mobile_browse_btn.add_theme_font_size_override("font_size", 14)
+	_mobile_browse_btn.pressed.connect(func(): browse_requested.emit())
+	hbox.add_child(_mobile_browse_btn)
 
 	# Save & Load buttons
 	_save_button = Button.new()
@@ -721,6 +822,15 @@ func _build_ui() -> void:
 		btn.pressed.connect(func():
 			set_selected_piece(idx)
 			piece_selected.emit(tile_val)
+		)
+		btn.gui_input.connect(func(ev: InputEvent):
+			if btn.disabled:
+				return
+			if (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+				_dragging_palette_tile = tile_val
+				_dragging_palette_idx = idx
+				_palette_drag_active = false
+				_palette_press_pos = btn.get_global_transform().origin + ev.position
 		)
 		_palette_container.add_child(btn)
 		_palette_buttons.append(btn)
@@ -1117,7 +1227,7 @@ func _build_popups() -> void:
 	jv.add_child(jt)
 	_add_close_header(jv, jt, _join_popup)
 	var jh := Label.new()
-	jh.text = "Your team name and the session code on the big screen."
+	jh.text = "Enter an appropriate team name and select your session."
 	jh.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	jh.custom_minimum_size = Vector2(360, 0)
 	jh.add_theme_font_size_override("font_size", 15)
@@ -1129,12 +1239,12 @@ func _build_popups() -> void:
 	_join_team_input.add_theme_font_size_override("font_size", 20)
 	jv.add_child(_join_team_input)
 	_hook_phone_text_input(_join_team_input, "Team name")
-	_join_code_input = LineEdit.new()
-	_join_code_input.placeholder_text = "Session code (e.g. UPEI7)"
-	_join_code_input.max_length = 16
-	_join_code_input.add_theme_font_size_override("font_size", 20)
-	jv.add_child(_join_code_input)
-	_hook_phone_text_input(_join_code_input, "Session code")
+	_join_session_dropdown = OptionButton.new()
+	_join_session_dropdown.custom_minimum_size = Vector2(0, 44)
+	_join_session_dropdown.add_theme_font_size_override("font_size", 20)
+	_join_session_dropdown.add_item("Loading sessions...")
+	_join_session_dropdown.set_item_disabled(0, true)
+	jv.add_child(_join_session_dropdown)
 	_join_note = Label.new()
 	_join_note.add_theme_font_size_override("font_size", 14)
 	_join_note.add_theme_color_override("font_color", Color("#ff77a8"))
@@ -1148,9 +1258,14 @@ func _build_popups() -> void:
 	join_ok.add_theme_font_size_override("font_size", 20)
 	join_ok.pressed.connect(func():
 		var team := _join_team_input.text.strip_edges()
-		var code := clean_session_code(_join_code_input.text)
+		var code := ""
+		if _join_session_dropdown.selected >= 0 and not _join_session_dropdown.is_item_disabled(_join_session_dropdown.selected):
+			code = clean_session_code(_join_session_dropdown.get_item_text(_join_session_dropdown.selected))
 		if team.is_empty() or code.is_empty():
-			_join_note.text = "Please enter both your team name and the session code."
+			_join_note.text = "Please enter your team name and select a session."
+			return
+		if is_inappropriate_name(team):
+			_join_note.text = "Please choose an appropriate team name."
 			return
 		_join_popup.visible = false
 		join_submitted.emit(team, code)
@@ -1244,7 +1359,9 @@ func _build_popups() -> void:
 	)
 	jump_row.add_child(j_plus)
 
+	_add_menu_btn(menu_list, "Undo", func(): _menu_popup.visible = false; undo_requested.emit())
 	_add_menu_btn(menu_list, "Clear Death Dots", func(): _menu_popup.visible = false; clear_dots_requested.emit())
+	_menu_swap_touch_btn = _add_menu_btn(menu_list, "Accessibility: Arrows Left / Jump Right", func(): _toggle_swap_touch_controls())
 	_add_menu_btn(menu_list, "Fullscreen", func(): _menu_popup.visible = false; _on_fullscreen_pressed())
 
 
@@ -1441,12 +1558,72 @@ static func clean_session_code(raw: String) -> String:
 	return out.left(16)
 
 
+func set_available_sessions(sessions: Array) -> void:
+	_available_sessions = sessions.duplicate()
+	if _join_session_dropdown == null:
+		return
+	_join_session_dropdown.clear()
+	var list: Array[String] = []
+	for s in sessions:
+		var c := clean_session_code(str(s))
+		if not c.is_empty() and not list.has(c):
+			list.append(c)
+	if not _pending_session_code.is_empty() and not list.has(_pending_session_code):
+		list.append(_pending_session_code)
+	if list.is_empty():
+		_join_session_dropdown.add_item("No active sessions (ask host to open /display)")
+		_join_session_dropdown.set_item_disabled(0, true)
+		return
+	var sel := 0
+	for i in range(list.size()):
+		_join_session_dropdown.add_item(list[i])
+		if list[i] == _pending_session_code:
+			sel = i
+	_join_session_dropdown.select(sel)
+
+
 func show_join_popup(team: String, code: String, note: String = "") -> void:
 	close_all_popups()
 	_join_team_input.text = team
-	_join_code_input.text = code
+	_pending_session_code = clean_session_code(code)
+	set_available_sessions(_available_sessions)
 	_join_note.text = note
 	_join_popup.visible = true
+
+
+static func is_inappropriate_name(raw: String) -> bool:
+	var s := raw.strip_edges()
+	if s.is_empty():
+		return true
+	var ef := s.to_lower().replace("@", "a").replace("4", "a").replace("1", "i").replace("!", "i").replace("0", "o").replace("$", "s").replace("5", "s").replace("8", "b")
+	var ef_clean := ""
+	for ch in ef:
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			ef_clean += ch
+	var bad_ef := [
+		"fuck", "fck", "fuk", "shit", "bitch", "btch", "asshole", "bastard",
+		"dick", "cock", "pussy", "whore", "slut", "cunt", "nigger", "nigga",
+		"faggot", "retard", "porn", "sex", "nazi", "hitler", "rape",
+		"kosom", "kossom", "kosomak", "kosomk", "kossomak", "sharmoot", "sharmot",
+		"shrmot", "shrmoot", "khawal", "5awal", "a7a", "a7eh", "metnak", "mtnak",
+		"manyouk", "manyak", "manyaka", "zebb", "zebi", "zbi", "teez", "tiz",
+		"3ars", "labwa", "wes5", "weskha", "ebnelkalb", "ibnelkalb",
+		"ya5ty", "kalb", "7omar", "hmar", "kesem", "ksem", "zobr", "zobry",
+		"nayek", "mnayek", "sharmouta", "gahba", "kahba", "qa7ba",
+	]
+	for w in bad_ef:
+		if ef_clean.contains(w):
+			return true
+	var ar_clean := s.replace(" ", "").replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ة", "ه").replace("ى", "ي")
+	var bad_ar := [
+		"كس", "كسم", "كسمك", "شرموط", "شرموطه", "خول", "متناك", "منيك",
+		"منيوك", "زب", "زبي", "طيز", "عرص", "وسخ", "وسخه", "قحبه",
+		"كلب", "حمار", "احا", "يلعن", "ابنالكلب", "نيك", "لبوه",
+	]
+	for w in bad_ar:
+		if ar_clean.contains(w):
+			return true
+	return false
 
 
 func set_guide_state(on: bool) -> void:
@@ -1709,16 +1886,22 @@ func set_editor_zoom_label(zoom_val: float) -> void:
 		_menu_zoom_btn.text = txt
 
 
+func set_edit_tool(tool_id: int) -> void:
+	_edit_tool = clampi(tool_id, 0, 1)
+	_update_tool_text()
+
+
 func _cycle_edit_tool() -> void:
-	_edit_tool = (_edit_tool + 1) % 3
+	_edit_tool = (_edit_tool + 1) % 2
 	_update_tool_text()
 
 
 func _update_tool_text() -> void:
-	var names := ["Paint", "Erase", "Pan"]
+	var names := ["Design", "Erase"]
 	var n: String = names[_edit_tool]
-	# Phones drop the "Tool:" prefix so the top bar fits.
 	_tool_button.text = n if (_is_mobile_layout and _sound_button != null) else "Tool:" + n
+	if _mobile_erase_btn != null:
+		_mobile_erase_btn.text = "Erase*" if _edit_tool == EditTool.ERASE else "Erase"
 
 
 func _on_fullscreen_pressed() -> void:
@@ -1766,6 +1949,14 @@ func _build_touch_controls() -> void:
 	_pad_retry = _make_touch_pad(Control.PRESET_BOTTOM_RIGHT, Vector2(-132, -230), Vector2(104, 62), "RETRY", Color(1.0, 0.64, 0.0, 0.30))
 
 
+func _toggle_swap_touch_controls() -> void:
+	_swap_touch_controls = not _swap_touch_controls
+	if _menu_swap_touch_btn != null:
+		_menu_swap_touch_btn.text = "Accessibility: Jump Left / Arrows Right" if _swap_touch_controls else "Accessibility: Arrows Left / Jump Right"
+	_layout_touch_pads()
+	show_toast("Controls swapped: %s" % ("Jump Left, Arrows Right" if _swap_touch_controls else "Arrows Left, Jump Right"))
+
+
 # Pads were a fixed 114 units, which is huge on a phone. Size them from the
 # visible screen instead (desktop keeps the original 114).
 func _layout_touch_pads() -> void:
@@ -1776,14 +1967,28 @@ func _layout_touch_pads() -> void:
 	var k := s / 114.0
 	var m := 10.0 + 18.0 * k
 	var gap := 10.0 + 16.0 * k
-	_place_pad(_pad_left, Vector2(m, -(m + s)), Vector2(s, s), k)
-	_place_pad(_pad_right, Vector2(m + s + gap, -(m + s)), Vector2(s, s), k)
 	var jw := s * 1.09
 	var jh := s * 1.03
-	_place_pad(_pad_jump, Vector2(-(m + jw), -(m + jh)), Vector2(jw, jh), k)
 	var rw := s * 0.91
 	var rh := s * 0.54
-	_place_pad(_pad_retry, Vector2(-(m + rw), -(m + jh + gap + rh)), Vector2(rw, rh), k)
+	if _swap_touch_controls:
+		_pad_left.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_pad_right.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_pad_jump.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_pad_retry.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_place_pad(_pad_left, Vector2(-(m + s * 2.0 + gap), -(m + s)), Vector2(s, s), k)
+		_place_pad(_pad_right, Vector2(-(m + s), -(m + s)), Vector2(s, s), k)
+		_place_pad(_pad_jump, Vector2(m, -(m + jh)), Vector2(jw, jh), k)
+		_place_pad(_pad_retry, Vector2(m, -(m + jh + gap + rh)), Vector2(rw, rh), k)
+	else:
+		_pad_left.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_pad_right.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_pad_jump.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_pad_retry.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_place_pad(_pad_left, Vector2(m, -(m + s)), Vector2(s, s), k)
+		_place_pad(_pad_right, Vector2(m + s + gap, -(m + s)), Vector2(s, s), k)
+		_place_pad(_pad_jump, Vector2(-(m + jw), -(m + jh)), Vector2(jw, jh), k)
+		_place_pad(_pad_retry, Vector2(-(m + rw), -(m + jh + gap + rh)), Vector2(rw, rh), k)
 
 
 func _place_pad(p: PanelContainer, off: Vector2, sz: Vector2, k: float) -> void:
