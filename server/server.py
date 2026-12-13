@@ -329,32 +329,14 @@ def publish_level(req: PublishLevelRequest):
         raise HTTPException(status_code=400, detail="Please choose an appropriate team name.")
     with get_db() as conn:
         _register_session(conn, code)
-        # In a workshop session each team has ONE level. Publishing again
-        # replaces it, but only until another team has played it (otherwise a
-        # team could wipe its rivals' times by re-publishing).
-        if code:
-            mine = [
-                r for r in _exec(conn, "SELECT id, author FROM levels WHERE session_code = ?", (code,)).fetchall()
-                if _team_key(r["author"]) == _team_key(author)
-            ]
-            if mine:
-                level_id = int(mine[0]["id"])
-                players = _exec(conn, "SELECT player FROM scores WHERE level_id = ?", (level_id,)).fetchall()
-                if any(_team_key(p["player"]) != _team_key(author) for p in players):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Your level is locked: other teams have already played it.",
-                    )
-                _exec(
-                    conn,
-                    "UPDATE levels SET title = ?, theme = ?, coin_count = ?, data_json = ?, created_at = ? WHERE id = ?",
-                    (title, req.theme, req.coin_count, json.dumps(req.data), now, level_id),
-                )
-                _exec(conn, "DELETE FROM scores WHERE level_id = ?", (level_id,))
-                return {
-                    "id": level_id, "title": title, "author": author, "theme": req.theme,
-                    "coin_count": req.coin_count, "session_code": code, "replaced": True,
-                }
+        # Auto-number {team}_level001, {team}_level002, ... so teams can publish
+        # multiple levels without overwriting or locking rivals' existing scores.
+        existing_count = sum(
+            1 for r in _exec(conn, "SELECT author FROM levels WHERE session_code = ?", (code,)).fetchall()
+            if _team_key(r["author"]) == _team_key(author)
+        )
+        safe_team = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in author).strip("_") or "team"
+        title = f"{safe_team}_level{existing_count + 1:03d}"
         if USE_PG:
             row = _exec(
                 conn,
