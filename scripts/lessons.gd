@@ -4,7 +4,7 @@ extends RefCounted
 #   2 DEVELOP    use it again with more challenge
 #   3 TWIST      change it: use it in a surprising way
 #   4 CONCLUDE   a final test, then the Flag
-# The level is 120 tiles wide, so each step gets a 30-tile zone.
+# The level is 80 tiles wide, so each step gets a 20-tile zone.
 # Loaded through Level.load_from_dict(); no class_name needed.
 
 const E := 0
@@ -18,7 +18,7 @@ const WALKER := 12
 const FLYER := 13
 
 const ROWS := 20
-const COLS := 120
+const COLS := 80
 const FLOOR := 17 # top row of normal ground
 
 const GENERIC_CAPTIONS := [
@@ -79,42 +79,41 @@ static func _finish(g: Array, theme: int, captions: Array, start: Vector2i) -> D
 # --------------------------------------------------------------- Springs
 static func _springs() -> Dictionary:
 	var g := _blank()
-	# 1 INTRODUCE: flat, no pits. A wall too tall to jump, a spring in front.
-	_ground(g, 0, 29)
-	g[FLOOR - 1][11] = SPRING
-	_block(g, 15, 16, FLOOR - 5, FLOOR - 1) # 5 tiles tall
-	g[FLOOR - 8][15] = COIN # floats over the wall, on the spring's arc
+	# 1 INTRODUCE (0..19): flat, no pits. A wall too tall to jump, a spring in front.
+	_ground(g, 0, 19)
+	g[FLOOR - 1][9] = SPRING
+	_block(g, 13, 14, FLOOR - 5, FLOOR - 1) # 5 tiles tall
+	g[FLOOR - 8][13] = COIN
 
-	# 2 DEVELOP: the spring now carries you over danger.
-	_ground(g, 30, 36)
-	g[FLOOR - 1][35] = SPRING
-	# pit x37-40, then a higher ledge
-	_ground(g, 41, 59, FLOOR - 2)
-	for x in range(48, 53):
-		g[FLOOR - 3][x] = SPIKES # spike bed on the ledge
-	g[FLOOR - 3][46] = SPRING
+	# 2 DEVELOP (20..39): spring carries you over danger.
+	_ground(g, 20, 24)
+	g[FLOOR - 1][23] = SPRING
+	# pit x25-27, then a higher ledge
+	_ground(g, 28, 39, FLOOR - 2)
+	for x in range(33, 36):
+		g[FLOOR - 3][x] = SPIKES
+	g[FLOOR - 3][31] = SPRING
 
-	# 3 TWIST: the spring becomes an elevator. The low road is a spiky dead
-	# end; the only way on is UP, spring by spring, to a high walkway.
-	_ground(g, 60, 89)
-	g[FLOOR - 1][64] = SPRING
-	_block(g, 68, 73, FLOOR - 6, FLOOR - 6) # ledge 1 (6 up)
-	g[FLOOR - 7][71] = SPRING
-	_block(g, 75, 88, FLOOR - 12, FLOOR - 12) # high walkway (12 up)
-	_block(g, 82, 83, FLOOR - 11, FLOOR - 1) # wall under the walkway: low road ends
-	for x in range(76, 82):
+	# 3 TWIST (40..59): spring becomes an elevator.
+	_ground(g, 40, 59)
+	g[FLOOR - 1][43] = SPRING
+	_block(g, 46, 50, FLOOR - 6, FLOOR - 6)
+	g[FLOOR - 7][48] = SPRING
+	_block(g, 52, 59, FLOOR - 12, FLOOR - 12)
+	_block(g, 56, 57, FLOOR - 11, FLOOR - 1)
+	for x in range(52, 56):
 		g[FLOOR - 1][x] = SPIKES
-	g[FLOOR - 14][80] = COIN # reward up on the walkway
+	g[FLOOR - 14][55] = COIN
 
-	# 4 CONCLUDE: everything together, then the Flag.
-	_ground(g, 90, 95)
-	g[FLOOR - 1][94] = SPRING
-	# pit x96-99
-	_ground(g, 100, 119, FLOOR - 3)
-	g[FLOOR - 4][105] = SPIKES
-	g[FLOOR - 4][106] = SPIKES
-	g[FLOOR - 7][98] = COIN # over the pit, on the spring's arc
-	g[FLOOR - 4][114] = FLAG
+	# 4 CONCLUDE (60..79): everything together, then the Flag.
+	_ground(g, 60, 64)
+	g[FLOOR - 1][63] = SPRING
+	# pit x65-67
+	_ground(g, 68, 79, FLOOR - 3)
+	g[FLOOR - 4][72] = SPIKES
+	g[FLOOR - 4][73] = SPIKES
+	g[FLOOR - 7][66] = COIN
+	g[FLOOR - 4][76] = FLAG
 	var caps := [
 		{"title": "1  INTRODUCE", "text": "A wall too tall to jump, and a spring. No pits, no danger: just try it."},
 		{"title": "2  DEVELOP", "text": "Same spring, higher stakes: over a pit, then over spikes."},
@@ -127,48 +126,45 @@ static func _springs() -> Dictionary:
 # --------------------------------------------------------------- Enemies
 static func _enemies() -> Dictionary:
 	var g := _blank()
-	# Walkers turn around at walls and edges, so 1-tile bumps keep each one
-	# in its own zone (players hop over them easily).
-	# 1 INTRODUCE: one slow Walker on flat, safe ground.
-	_ground(g, 0, 29)
-	g[FLOOR - 1][13] = GROUND
-	g[FLOOR - 1][27] = GROUND
-	g[FLOOR - 1][20] = WALKER
-	g[FLOOR - 4][20] = COIN # jump over the Walker to grab it
+	# 1 INTRODUCE (0..19): one slow Walker on flat, safe ground.
+	_ground(g, 0, 19)
+	g[FLOOR - 1][9] = GROUND
+	g[FLOOR - 1][18] = GROUND
+	g[FLOOR - 1][13] = WALKER
+	g[FLOOR - 4][13] = COIN
 
-	# 2 DEVELOP: Walkers next to gaps and on steps.
-	_ground(g, 30, 37)
-	g[FLOOR - 1][31] = GROUND
-	g[FLOOR - 1][35] = WALKER
-	# gap 38-39
-	_ground(g, 40, 46, FLOOR - 1)
-	g[FLOOR - 2][44] = WALKER
-	g[FLOOR - 5][43] = COIN
-	_ground(g, 47, 59)
-	g[FLOOR - 1][49] = GROUND
-	g[FLOOR - 1][53] = WALKER
-	g[FLOOR - 1][56] = WALKER
-	g[FLOOR - 1][58] = GROUND
+	# 2 DEVELOP (20..39): Walkers next to gaps and on steps.
+	_ground(g, 20, 25)
+	g[FLOOR - 1][21] = GROUND
+	g[FLOOR - 1][23] = WALKER
+	# gap 26-27
+	_ground(g, 28, 33, FLOOR - 1)
+	g[FLOOR - 2][31] = WALKER
+	g[FLOOR - 5][30] = COIN
+	_ground(g, 34, 39)
+	g[FLOOR - 1][35] = GROUND
+	g[FLOOR - 1][37] = WALKER
+	g[FLOOR - 1][39] = GROUND
 
-	# 3 TWIST: an enemy that FLIES. You can't stomp it: time your jump.
-	_ground(g, 60, 71)
-	# gap 72-74 with a Flyer bobbing over it
-	g[FLOOR - 4][73] = FLYER
-	_ground(g, 75, 89)
-	g[FLOOR - 4][83] = FLYER
-	g[FLOOR - 4][87] = COIN
+	# 3 TWIST (40..59): an enemy that FLIES.
+	_ground(g, 40, 47)
+	# gap 48-50 with a Flyer bobbing over it
+	g[FLOOR - 4][49] = FLYER
+	_ground(g, 51, 59)
+	g[FLOOR - 4][55] = FLYER
+	g[FLOOR - 4][58] = COIN
 
-	# 4 CONCLUDE: Walker + Flyer together, then the Flag.
-	_ground(g, 90, 99)
-	g[FLOOR - 1][90] = GROUND
-	g[FLOOR - 1][93] = WALKER
-	g[FLOOR - 1][95] = GROUND # Walker patrols 91-94; 4 tiles of run-up to the gap
-	# gap 100-102 guarded by a Flyer
-	g[FLOOR - 4][101] = FLYER
-	_ground(g, 103, 119)
-	g[FLOOR - 1][109] = WALKER
-	g[FLOOR - 1][112] = GROUND
-	g[FLOOR - 1][115] = FLAG
+	# 4 CONCLUDE (60..79): Walker + Flyer together, then the Flag.
+	_ground(g, 60, 66)
+	g[FLOOR - 1][60] = GROUND
+	g[FLOOR - 1][62] = WALKER
+	g[FLOOR - 1][64] = GROUND
+	# gap 67-69 guarded by a Flyer
+	g[FLOOR - 4][68] = FLYER
+	_ground(g, 70, 79)
+	g[FLOOR - 1][73] = WALKER
+	g[FLOOR - 1][75] = GROUND
+	g[FLOOR - 1][77] = FLAG
 	var caps := [
 		{"title": "1  INTRODUCE", "text": "One slow Walker on safe ground. Jump on its head, or jump over it."},
 		{"title": "2  DEVELOP", "text": "More Walkers, now next to gaps and on steps."},
@@ -179,55 +175,51 @@ static func _enemies() -> Dictionary:
 
 
 # --------------------------------------------------------------- Final Test
-# Springs + Walkers + Flyers combined. Players who learned each idea in the
-# two example levels can read this level at a glance: that is the payoff of
-# the 4-step method.
 static func _final_test() -> Dictionary:
 	var g := _blank()
-	# 1 INTRODUCE (review): both ideas again, safe and separate.
-	_ground(g, 0, 29)
+	# 1 INTRODUCE (0..19): both ideas again, safe and separate.
+	_ground(g, 0, 19)
 	g[FLOOR - 1][6] = GROUND
-	g[FLOOR - 1][12] = WALKER # patrols 7-17
-	g[FLOOR - 1][18] = GROUND
-	g[FLOOR - 4][12] = COIN
+	g[FLOOR - 1][9] = WALKER
+	g[FLOOR - 1][12] = GROUND
+	g[FLOOR - 4][9] = COIN
+	g[FLOOR - 1][14] = SPRING
+	_block(g, 17, 18, FLOOR - 5, FLOOR - 1)
+
+	# 2 DEVELOP (20..39): spring over a pit, landing on a Walker's ledge.
+	_ground(g, 20, 23)
 	g[FLOOR - 1][22] = SPRING
-	_block(g, 25, 26, FLOOR - 5, FLOOR - 1) # wall: needs the spring
+	# pit 24-26
+	_ground(g, 27, 34, FLOOR - 2)
+	g[FLOOR - 3][29] = GROUND
+	g[FLOOR - 3][31] = WALKER
+	g[FLOOR - 3][33] = GROUND
+	_ground(g, 35, 39)
+	g[FLOOR - 1][37] = SPIKES
+	g[FLOOR - 1][38] = SPIKES
 
-	# 2 DEVELOP: spring over a pit, landing on a Walker's ledge.
-	_ground(g, 30, 35)
-	g[FLOOR - 1][34] = SPRING
-	# pit 36-39
-	_ground(g, 40, 51, FLOOR - 2)
-	g[FLOOR - 3][44] = GROUND # safe landing strip 40-43, then the Walker
-	g[FLOOR - 3][47] = WALKER # patrols 45-49
-	g[FLOOR - 3][50] = GROUND
-	_ground(g, 52, 59)
-	g[FLOOR - 1][57] = SPIKES # room to land after the ledge, then hop
-	g[FLOOR - 1][58] = SPIKES
+	# 3 TWIST (40..59): spring throws you over a wall and down onto a Walker; then a Flyer.
+	_ground(g, 40, 51)
+	g[FLOOR - 1][41] = SPRING
+	_block(g, 44, 45, FLOOR - 6, FLOOR - 1)
+	g[FLOOR - 8][44] = COIN
+	g[FLOOR - 1][48] = WALKER
+	g[FLOOR - 1][50] = GROUND
+	# gap 52-54 with a Flyer
+	g[FLOOR - 4][53] = FLYER
+	_ground(g, 55, 59)
 
-	# 3 TWIST: the ideas combine. The spring throws you over a wall and down
-	# onto a Walker; then a Flyer guards a gap.
-	_ground(g, 60, 78)
-	g[FLOOR - 1][61] = SPRING
-	_block(g, 64, 65, FLOOR - 6, FLOOR - 1) # too tall to jump
-	g[FLOOR - 8][65] = COIN
-	g[FLOOR - 1][70] = WALKER # patrols 66-75 behind the wall: stomp it as you land
-	g[FLOOR - 1][76] = GROUND
-	# 2 tiles of run-up, then gap 79-81 with a Flyer
-	g[FLOOR - 4][80] = FLYER
-	_ground(g, 82, 89)
-
-	# 4 CONCLUDE: spring jump past a Flyer, one last Walker, the Flag.
-	_ground(g, 90, 95)
-	g[FLOOR - 1][93] = SPRING
-	# pit 96-99, Flyer high over it
-	g[FLOOR - 9][97] = FLYER
-	g[FLOOR - 7][98] = COIN
-	_ground(g, 100, 119, FLOOR - 3)
-	g[FLOOR - 4][104] = GROUND
-	g[FLOOR - 4][108] = WALKER
-	g[FLOOR - 4][112] = GROUND
-	g[FLOOR - 4][116] = FLAG
+	# 4 CONCLUDE (60..79): spring jump past a Flyer, one last Walker, the Flag.
+	_ground(g, 60, 64)
+	g[FLOOR - 1][63] = SPRING
+	# pit 65-67, Flyer high over it
+	g[FLOOR - 9][66] = FLYER
+	g[FLOOR - 7][66] = COIN
+	_ground(g, 68, 79, FLOOR - 3)
+	g[FLOOR - 4][70] = GROUND
+	g[FLOOR - 4][73] = WALKER
+	g[FLOOR - 4][75] = GROUND
+	g[FLOOR - 4][77] = FLAG
 	var caps := [
 		{"title": "1  INTRODUCE", "text": "You already know springs and Walkers. Here they are again, safe and one at a time."},
 		{"title": "2  DEVELOP", "text": "Spring over a pit onto a ledge, then deal with the Walker there."},

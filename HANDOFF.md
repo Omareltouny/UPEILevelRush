@@ -110,3 +110,10 @@
 - `/sessions/{code}/standings` now also returns `live` (now playing, falls, timer) and `feed` (recent clears, `record` = new best on that level).
 - `/display?session=CODE`: refreshes every 1.2 s; ranking rows slide on rank changes with ▲/▼ and flash when a team improves; Now Playing panel; Latest Clears feed; NEW RECORD / NEW LEADER pop-ups; "Reveal winner" button (or press W) → 3-2-1 countdown + top-3 podium with confetti (Esc closes).
 - Rehearsed with the real server + game: 4 teams, republish/lock, live panel, penalties, final ranking all correct.
+
+## 10. Dec 13 Updates (`97ff677`..`315d956`)
+- **Multiple Auto-Numbered Levels per Team (`d7970ae`):** Teams can now publish multiple levels in the same session (`_make_auto_level_name(team)` in `game.gd`) instead of replacing/locking after 1 level (`server.py`).
+- **Rondo Mode (`315d956`):** Sequential gauntlet (`_rondo_queue`) in `game.gd` that fetches all rival levels in the active session and automatically advances through them one by one on clear (`Rondo 1/N`, `Next in Rondo`, `Rondo complete!`).
+- **Own-Level Board & Leaderboard Fixes (`97ff677`, `315d956`):** Fixed leaderboard popup and added ability to view the leaderboard (`Board`) for your own published level too.
+- **UI & Projector Polish (`97ff677`, `315d956`):** Added drag-and-drop editing, session dropdown, team filter, mobile UI improvements, and prominent **Reveal Winner** + **Session Code** display on `server/display.html`.
+- **Windows `.exe` Synced:** Re-exported `export/windows/LevelRush_Demo.exe` to match the Dec 13 Web build.

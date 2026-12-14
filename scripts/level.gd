@@ -1,7 +1,7 @@
 extends Node2D
 class_name Level
 
-const COLS := 120
+const COLS := 80
 const ROWS := 20
 const TILE_SIZE := 32
 const WORLD_WIDTH := COLS * TILE_SIZE
@@ -128,9 +128,9 @@ var hover_cell := Vector2i(-1, -1)
 var current_theme: int = LevelTheme.MEADOW
 
 # 4-step level design guide (Introduce / Develop / Twist / Conclude).
-# The level is split into 4 zones of 30 tiles. Example levels bring their own
+# The level is split into 4 zones of 20 tiles. Example levels bring their own
 # captions; otherwise the generic ones are used.
-const GUIDE_ZONE_TILES := 30
+const GUIDE_ZONE_TILES := 20
 const GUIDE_COLORS := [Color("#00e436"), Color("#29adff"), Color("#ffa300"), Color("#ff77a8")]
 var guide_on := false
 var guide_captions: Array = []
@@ -208,41 +208,31 @@ func load_premade_level() -> void:
 		for x in range(28, 30):
 			grid[y][x] = Tile.EMPTY
 
-	# Build out Screen 2 (x: 40..79) & Screen 3 (x: 80..119) for a 3-screen showcase
-	for x in range(40, 56):
+	# Build out Screen 2 (x: 40..79) for a 2-screen showcase
+	for x in range(40, 50):
 		grid[17][x] = Tile.GROUND
 		grid[18][x] = Tile.GROUND
 		grid[19][x] = Tile.GROUND
-	grid[16][45] = Tile.SPRING
-	grid[12][50] = Tile.CRUMBLE
-	grid[12][51] = Tile.CRUMBLE
-	grid[10][50] = Tile.COIN
-	# Movers level with the landing platform, 2 tiles above the ground (was 4).
-	grid[15][56] = Tile.MOVER
-	grid[15][62] = Tile.MOVER
-	for x in range(68, 82):
-		grid[15][x] = Tile.GROUND
-		grid[16][x] = Tile.GROUND
-	grid[14][73] = Tile.WALKER
-	grid[10][75] = Tile.FLYER
-	grid[12][78] = Tile.COIN
-
-	# Screen 3: Ice + Switch + Gate + Flag
-	for x in range(84, 102):
+	grid[16][43] = Tile.SPRING
+	grid[12][47] = Tile.CRUMBLE
+	grid[12][48] = Tile.CRUMBLE
+	grid[10][47] = Tile.COIN
+	grid[15][50] = Tile.MOVER
+	for x in range(55, 65):
 		grid[16][x] = Tile.ICE
-	grid[15][92] = Tile.SWITCH
-	grid[15][98] = Tile.WALKER
-	for x in range(104, 120):
+	grid[15][59] = Tile.SWITCH
+	grid[15][62] = Tile.WALKER
+	for x in range(66, 80):
 		grid[16][x] = Tile.GROUND
 		grid[17][x] = Tile.GROUND
 		grid[18][x] = Tile.GROUND
 		grid[19][x] = Tile.GROUND
-	grid[15][109] = Tile.GATE
-	grid[14][109] = Tile.GATE
-	grid[13][109] = Tile.GROUND
-	grid[12][109] = Tile.GROUND
-	grid[13][106] = Tile.COIN
-	grid[15][115] = Tile.FLAG
+	grid[15][71] = Tile.GATE
+	grid[14][71] = Tile.GATE
+	grid[13][71] = Tile.GROUND
+	grid[12][71] = Tile.GROUND
+	grid[13][68] = Tile.COIN
+	grid[15][76] = Tile.FLAG
 	queue_redraw()
 	emit_budget()
 
