@@ -524,17 +524,13 @@ func _build_ui() -> void:
 	_mode_button.pressed.connect(func(): mode_toggle_requested.emit())
 	hbox.add_child(_mode_button)
 
-	# Mobile-only core buttons: Design, Publish, Play, Erase, Browse
+	# Mobile-only core buttons: Join, Publish, Play/Edit, Erase, Browse
 	_mobile_design_btn = Button.new()
-	_mobile_design_btn.text = "Design"
+	_mobile_design_btn.text = "Join"
 	_mobile_design_btn.visible = false
 	_mobile_design_btn.focus_mode = Control.FOCUS_NONE
 	_mobile_design_btn.add_theme_font_size_override("font_size", 14)
-	_mobile_design_btn.pressed.connect(func():
-		set_edit_tool(EditTool.DESIGN)
-		if _mode_button.text.begins_with("EDIT"):
-			mode_toggle_requested.emit()
-	)
+	_mobile_design_btn.pressed.connect(func(): join_requested.emit())
 	hbox.add_child(_mobile_design_btn)
 
 	_mobile_publish_btn = Button.new()
@@ -550,10 +546,7 @@ func _build_ui() -> void:
 	_mobile_play_btn.visible = false
 	_mobile_play_btn.focus_mode = Control.FOCUS_NONE
 	_mobile_play_btn.add_theme_font_size_override("font_size", 14)
-	_mobile_play_btn.pressed.connect(func():
-		if _mode_button.text.begins_with("PLAY"):
-			mode_toggle_requested.emit()
-	)
+	_mobile_play_btn.pressed.connect(func(): mode_toggle_requested.emit())
 	hbox.add_child(_mobile_play_btn)
 
 	_mobile_erase_btn = Button.new()
@@ -1856,6 +1849,8 @@ func set_edit_mode(is_edit: bool) -> void:
 		_mode_button.text = "PLAY" if is_edit else "EDIT"
 	else:
 		_mode_button.text = "PLAY [Tab]" if is_edit else "EDIT [Tab]"
+	if _mobile_play_btn != null:
+		_mobile_play_btn.text = "Play" if is_edit else "Edit"
 	_theme_button.disabled = not is_edit
 	_tool_button.disabled = not is_edit
 	_undo_button.disabled = not is_edit

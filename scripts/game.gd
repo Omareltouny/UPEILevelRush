@@ -1081,16 +1081,17 @@ func _make_auto_level_name(team: String) -> String:
 
 
 func _on_publish_menu() -> void:
-	if not _require_team(_on_publish_menu):
-		return
 	if not is_verified_clear:
 		ui.show_toast("Defeat your own level first before publishing!")
 		return
 	if level.budget_used() > Level.BUDGET:
 		ui.show_toast("This level is over the %d-point budget. Erase some tiles first." % Level.BUDGET)
 		return
-	var auto_title := _make_auto_level_name(team_name)
-	_on_publish_confirmed(auto_title, team_name)
+	_after_join = func():
+		var auto_title := _make_auto_level_name(team_name)
+		_on_publish_confirmed(auto_title, team_name)
+	online.fetch_sessions()
+	ui.show_join_popup(team_name, session_code, "Confirm your Team & Session to publish:")
 
 
 func _on_publish_confirmed(title: String, author: String) -> void:
