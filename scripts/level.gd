@@ -14,7 +14,6 @@ enum Tile {
 	SPRING = 3,
 	FLAG = 4,
 	START = 5,
-	CRUMBLE = 6,
 	MOVER = 7,
 	ICE = 8,
 	SWITCH = 9,
@@ -28,11 +27,10 @@ const MAX_COINS := 3
 
 # Design budget: every tile costs points from one budget per level, so teams
 # must choose (two Flyers, or springs + Walkers?). Tune numbers here.
-const BUDGET := 100
+const BUDGET := 50
 const TILE_COST := {
 	Tile.SPIKES: 2,
 	Tile.SPRING: 4,
-	Tile.CRUMBLE: 2,
 	Tile.MOVER: 6,
 	Tile.ICE: 1,
 	Tile.SWITCH: 4,
@@ -104,8 +102,6 @@ const COL_SPRING_BASE := Color("#83769c")
 const COL_FLAG_POLE := Color("#ffffff")
 const COL_FLAG_CLOTH := Color("#00e436")
 const COL_START := Color("#29adff")
-const COL_CRUMBLE := Color("#ab5236")
-const COL_CRUMBLE_TOP := Color("#ffccaa")
 const COL_MOVER_BODY := Color("#5f574f")
 const COL_MOVER_TOP := Color("#29adff")
 const COL_ICE_BODY := Color("#5fa8d3")
@@ -214,8 +210,8 @@ func load_premade_level() -> void:
 		grid[18][x] = Tile.GROUND
 		grid[19][x] = Tile.GROUND
 	grid[16][43] = Tile.SPRING
-	grid[12][47] = Tile.CRUMBLE
-	grid[12][48] = Tile.CRUMBLE
+	grid[12][47] = Tile.GROUND
+	grid[12][48] = Tile.GROUND
 	grid[10][47] = Tile.COIN
 	grid[15][50] = Tile.MOVER
 	for x in range(55, 65):
@@ -288,6 +284,8 @@ func load_from_dict(data: Dictionary) -> float:
 				var src_row: Array = loaded_grid[y]
 				for x in range(COLS):
 					var val := int(src_row[x]) if x < src_row.size() else Tile.EMPTY
+					if val == 6:
+						val = Tile.GROUND
 					if val == Tile.START:
 						start_cell = Vector2i(x, y)
 					row.append(val)
@@ -487,11 +485,6 @@ func build_physics_bodies() -> void:
 					if Engine.get_meta("lr_fx", true):
 						area.add_child(FlagGlow.new())
 					_physics_container.add_child(area)
-				Tile.CRUMBLE:
-					var crumble := CrumblePlatform.new()
-					crumble.name = "Crumble_%d_%d" % [x, y]
-					crumble.position = cell_origin + Vector2(TILE_SIZE * 0.5, TILE_SIZE * 0.5)
-					_physics_container.add_child(crumble)
 				Tile.MOVER:
 					var mover := MovingPlatform.new()
 					mover.name = "Mover_%d_%d" % [x, y]
@@ -586,7 +579,7 @@ func _draw() -> void:
 			var tile: int = grid[y][x]
 			if tile == Tile.EMPTY:
 				continue
-			if not is_edit_mode and (tile == Tile.CRUMBLE or tile == Tile.MOVER or tile == Tile.SWITCH or tile == Tile.GATE or tile == Tile.COIN or tile == Tile.WALKER or tile == Tile.FLYER):
+			if not is_edit_mode and (tile == Tile.MOVER or tile == Tile.SWITCH or tile == Tile.GATE or tile == Tile.COIN or tile == Tile.WALKER or tile == Tile.FLYER):
 				continue
 			var cell := Vector2i(x, y)
 			var scale := 1.0
@@ -709,19 +702,6 @@ func _draw_tile(cell: Vector2i, tile: int, alpha: float, scale: float, squash: f
 				draw_rect(Rect2(origin.x + 6, origin.y + 4, size - 12, size - 10), p_col)
 				draw_rect(Rect2(origin.x + size * 0.52, origin.y + 9, 4, 5), Color(1, 1, 1, alpha))
 				draw_rect(Rect2(origin.x + size * 0.68, origin.y + 9, 4, 5), Color(1, 1, 1, alpha))
-		Tile.CRUMBLE:
-			var body_col := Color(COL_CRUMBLE, alpha)
-			var top_col := Color(COL_CRUMBLE_TOP, alpha)
-			var crack_col := Color(COL_DIRT, alpha)
-			draw_rect(Rect2(origin.x, origin.y, size, size), body_col)
-			draw_rect(Rect2(origin.x, origin.y, size, size * 0.20), top_col)
-			var pts := PackedVector2Array([
-				Vector2(origin.x + size * 0.25, origin.y + size * 0.25),
-				Vector2(origin.x + size * 0.52, origin.y + size * 0.52),
-				Vector2(origin.x + size * 0.38, origin.y + size * 0.72),
-				Vector2(origin.x + size * 0.70, origin.y + size * 0.92),
-			])
-			draw_polyline(pts, crack_col, 2.0)
 		Tile.MOVER:
 			var body_col := Color(COL_MOVER_BODY, alpha)
 			var top_col := Color(COL_MOVER_TOP, alpha)
@@ -772,78 +752,6 @@ func _draw_tile(cell: Vector2i, tile: int, alpha: float, scale: float, squash: f
 			FlyerEnemy.draw_flyer(self, center, size / TILE_SIZE, 0.0, alpha)
 			if is_edit_mode:
 				draw_dashed_line(center + Vector2(0, -48), center + Vector2(0, 48), Color(COL_FLYER, 0.55 * alpha), 2.0, 5.0)
-
-
-class CrumblePlatform extends StaticBody2D:
-	enum State { SOLID, SHAKING, GONE }
-	const SHAKE_TIME := 0.45
-	const RESPAWN_TIME := 2.5
-
-	var _state := State.SOLID
-	var _timer := 0.0
-	var _col: CollisionShape2D
-
-	func _ready() -> void:
-		var shape := RectangleShape2D.new()
-		shape.size = Vector2(TILE_SIZE, TILE_SIZE)
-		_col = CollisionShape2D.new()
-		_col.shape = shape
-		add_child(_col)
-
-		var trigger := Area2D.new()
-		trigger.position = Vector2(0, -TILE_SIZE * 0.5 - 3.0)
-		var t_col := CollisionShape2D.new()
-		var t_shape := RectangleShape2D.new()
-		t_shape.size = Vector2(TILE_SIZE - 4.0, 6.0)
-		t_col.shape = t_shape
-		trigger.add_child(t_col)
-		trigger.body_entered.connect(_on_body_entered)
-		add_child(trigger)
-
-	func _on_body_entered(body: Node) -> void:
-		if _state == State.SOLID and body.is_in_group("player"):
-			_state = State.SHAKING
-			_timer = SHAKE_TIME
-			queue_redraw()
-			get_tree().call_group("juice", "event", "crack", global_position, 1.0)
-
-	func _process(delta: float) -> void:
-		match _state:
-			State.SHAKING:
-				_timer -= delta
-				queue_redraw()
-				if _timer <= 0.0:
-					_state = State.GONE
-					_timer = RESPAWN_TIME
-					_col.set_deferred("disabled", true)
-					queue_redraw()
-					get_tree().call_group("juice", "event", "crumble", global_position, 1.0)
-			State.GONE:
-				_timer -= delta
-				if _timer <= 0.0:
-					_state = State.SOLID
-					_col.set_deferred("disabled", false)
-					queue_redraw()
-
-	func _draw() -> void:
-		var half := TILE_SIZE * 0.5
-		if _state == State.GONE:
-			draw_rect(Rect2(-half + 2, -half + 2, TILE_SIZE - 4, TILE_SIZE - 4), Color(1.0, 0.8, 0.67, 0.28), false, 1.5)
-			return
-		var jitter := Vector2.ZERO
-		if _state == State.SHAKING:
-			jitter = Vector2(randf_range(-2.5, 2.5), randf_range(-1.5, 1.5))
-		var ox := -half + jitter.x
-		var oy := -half + jitter.y
-		draw_rect(Rect2(ox, oy, TILE_SIZE, TILE_SIZE), COL_CRUMBLE)
-		draw_rect(Rect2(ox, oy, TILE_SIZE, TILE_SIZE * 0.20), COL_CRUMBLE_TOP)
-		var pts := PackedVector2Array([
-			Vector2(ox + TILE_SIZE * 0.25, oy + TILE_SIZE * 0.25),
-			Vector2(ox + TILE_SIZE * 0.52, oy + TILE_SIZE * 0.52),
-			Vector2(ox + TILE_SIZE * 0.38, oy + TILE_SIZE * 0.72),
-			Vector2(ox + TILE_SIZE * 0.70, oy + TILE_SIZE * 0.92),
-		])
-		draw_polyline(pts, COL_DIRT, 2.0)
 
 
 class MovingPlatform extends AnimatableBody2D:

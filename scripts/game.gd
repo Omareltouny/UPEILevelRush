@@ -32,6 +32,7 @@ var _last_player_name := ""
 # Workshop identity (saved on the device)
 var team_name := ""
 var session_code := ""
+var _session_joined := false
 var _after_join: Callable
 var _guide_zone := -1
 var _budget_warned := false
@@ -160,7 +161,7 @@ func _ready() -> void:
 		is_verified_clear = false
 		ui.set_coin_count(0, 0)
 		_focus_edit_cam_on_start()
-		ui.show_toast("New level: 100 budget points to spend. (Undo brings the old one back)")
+		ui.show_toast("New level: %d budget points to spend. (Undo brings the old one back)" % Level.BUDGET)
 	)
 	_load_team()
 	online.level_loaded.connect(_on_online_level_loaded)
@@ -200,6 +201,7 @@ func _ready() -> void:
 		)
 	_enter_edit_mode()
 	_focus_edit_cam_on_start()
+	ui.show_join_popup(team_name, session_code, "Join a session before building or playing.", true)
 
 
 func _setup_particles() -> void:
@@ -413,32 +415,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_4:
 				if is_edit_mode:
 					_select_piece(3, Level.Tile.FLAG)
-			KEY_5:
-				if is_edit_mode:
-					_select_piece(4, Level.Tile.CRUMBLE)
 			KEY_6:
 				if is_edit_mode:
-					_select_piece(5, Level.Tile.MOVER)
+					_select_piece(4, Level.Tile.MOVER)
 			KEY_7:
 				if is_edit_mode:
-					_select_piece(6, Level.Tile.ICE)
+					_select_piece(5, Level.Tile.ICE)
 			KEY_8:
 				if is_edit_mode:
-					_select_piece(7, Level.Tile.SWITCH)
+					_select_piece(6, Level.Tile.SWITCH)
 			KEY_9:
 				if is_edit_mode:
-					_select_piece(8, Level.Tile.GATE)
+					_select_piece(7, Level.Tile.GATE)
 			KEY_0:
 				if is_edit_mode:
-					_select_piece(9, Level.Tile.COIN)
+					_select_piece(8, Level.Tile.COIN)
 			KEY_Q:
 				if is_edit_mode:
-					_select_piece(10, Level.Tile.WALKER)
+					_select_piece(9, Level.Tile.WALKER)
 			KEY_E:
 				if is_edit_mode:
-					_select_piece(11, Level.Tile.FLYER)
+					_select_piece(10, Level.Tile.FLYER)
 
-	if not is_edit_mode:
+	if not is_edit_mode or not _session_joined:
 		return
 
 	# While two fingers are down, the emulated mouse from finger 1 must not paint.
@@ -521,7 +520,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_palette_drag_started(tile_type: int, _screen_pos: Vector2) -> void:
-	if not is_edit_mode:
+	if not is_edit_mode or not _session_joined:
 		return
 	_palette_dragging = true
 	_palette_drag_tile = tile_type
@@ -588,6 +587,10 @@ func _apply_edit_at_mouse(erase: bool) -> void:
 
 
 func toggle_mode() -> void:
+	if not _session_joined:
+		online.fetch_sessions()
+		ui.show_join_popup(team_name, session_code, "Join a session before building or playing.", true)
+		return
 	if is_edit_mode:
 		_enter_play_mode()
 	else:
@@ -703,7 +706,7 @@ func _clamp_cam_pos(pos: Vector2, z: Vector2) -> Vector2:
 
 
 func _on_editor_scroll(delta_x: float) -> void:
-	if not is_edit_mode:
+	if not is_edit_mode or not _session_joined:
 		return
 	_edit_cam_pos = _clamp_cam_pos(_edit_cam_pos + Vector2(delta_x, 0.0), Vector2(_edit_zoom, _edit_zoom))
 
@@ -715,7 +718,7 @@ func _focus_edit_cam_on_start() -> void:
 
 
 func _on_undo_requested() -> void:
-	if not is_edit_mode:
+	if not is_edit_mode or not _session_joined:
 		return
 	if level.undo():
 		juice.event("undo")
@@ -1045,6 +1048,7 @@ func _on_join_submitted(team: String, code: String) -> void:
 		return
 	team_name = clean_team
 	session_code = GameUI.clean_session_code(code)
+	_session_joined = true
 	_last_player_name = team_name
 	var f := FileAccess.open("user://team.json", FileAccess.WRITE)
 	if f != null:
@@ -1059,11 +1063,11 @@ func _on_join_submitted(team: String, code: String) -> void:
 
 # Publishing and browsing happen inside a workshop session; ask to join first.
 func _require_team(then: Callable) -> bool:
-	if not team_name.is_empty() and not session_code.is_empty():
+	if _session_joined and not team_name.is_empty() and not session_code.is_empty():
 		return true
 	_after_join = then
 	online.fetch_sessions()
-	ui.show_join_popup(team_name, session_code, "Create a team and select a session first.")
+	ui.show_join_popup(team_name, session_code, "Join a session first.", not _session_joined)
 	return false
 
 

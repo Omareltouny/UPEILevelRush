@@ -384,7 +384,7 @@ func _apply_responsive_scale() -> void:
 		_last_scale_factor = target_factor
 		get_tree().root.content_scale_factor = target_factor
 
-	_set_mobile_layout(mobile)
+	_set_mobile_layout(true)
 
 
 func _set_mobile_layout(mobile: bool) -> void:
@@ -770,7 +770,7 @@ func _build_ui() -> void:
 	_budget_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_budget_label.add_theme_font_size_override("font_size", 14)
 	_budget_label.add_theme_color_override("font_color", Color("#ffec27"))
-	_budget_label.text = "Budget\n100"
+	_budget_label.text = "Budget\n%d" % Level.BUDGET
 	_palette_container.add_child(_budget_label)
 
 	var pieces := [
@@ -778,7 +778,6 @@ func _build_ui() -> void:
 		["Spikes", Level.Tile.SPIKES, Color("#c2c3c7")],
 		["Spring", Level.Tile.SPRING, Color("#ffa300")],
 		["Flag", Level.Tile.FLAG, Color("#00e436")],
-		["Crumble", Level.Tile.CRUMBLE, Color("#ab5236")],
 		["Mover", Level.Tile.MOVER, Color("#29adff")],
 		["Ice", Level.Tile.ICE, Color("#89d4f5")],
 		["Switch", Level.Tile.SWITCH, Color("#ffec27")],
@@ -1575,12 +1574,17 @@ func set_available_sessions(sessions: Array) -> void:
 	_join_session_dropdown.select(sel)
 
 
-func show_join_popup(team: String, code: String, note: String = "") -> void:
+func show_join_popup(team: String, code: String, note: String = "", mandatory: bool = false) -> void:
 	close_all_popups()
 	_join_team_input.text = team
 	_pending_session_code = clean_session_code(code)
 	set_available_sessions(_available_sessions)
 	_join_note.text = note
+	var hdr := _join_popup.get_child(0).get_child(0)
+	if hdr is HBoxContainer and hdr.get_child_count() > 1:
+		var close_btn := hdr.get_child(hdr.get_child_count() - 1)
+		if close_btn is Button:
+			close_btn.visible = not mandatory
 	_join_popup.visible = true
 
 
