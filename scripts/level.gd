@@ -149,7 +149,7 @@ func _ready() -> void:
 	_physics_container = Node2D.new()
 	_physics_container.name = "PhysicsBodies"
 	add_child(_physics_container)
-	load_premade_level()
+	load_empty_level()
 
 
 func _process(delta: float) -> void:
