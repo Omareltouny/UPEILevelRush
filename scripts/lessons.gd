@@ -99,7 +99,7 @@ static func _springs() -> Dictionary:
 	g[FLOOR - 1][43] = SPRING
 	_block(g, 46, 50, FLOOR - 6, FLOOR - 6)
 	g[FLOOR - 7][48] = SPRING
-	_block(g, 52, 59, FLOOR - 12, FLOOR - 12)
+	_block(g, 52, 57, FLOOR - 12, FLOOR - 12) # ends at 57 so the drop lands before the last spring
 	_block(g, 56, 57, FLOOR - 11, FLOOR - 1)
 	for x in range(52, 56):
 		g[FLOOR - 1][x] = SPIKES
@@ -135,41 +135,31 @@ static func _enemies() -> Dictionary:
 
 	# 2 DEVELOP (20..39): Walkers next to gaps and on steps.
 	_ground(g, 20, 25)
-	g[FLOOR - 1][21] = GROUND
-	g[FLOOR - 1][23] = WALKER
 	# gap 26-27
 	_ground(g, 28, 33, FLOOR - 1)
-	g[FLOOR - 2][31] = WALKER
+	g[FLOOR - 2][31] = WALKER # on a step, right after a gap
 	g[FLOOR - 5][30] = COIN
 	_ground(g, 34, 39)
-	g[FLOOR - 1][35] = GROUND
-	g[FLOOR - 1][37] = WALKER
-	g[FLOOR - 1][39] = GROUND
 
 	# 3 TWIST (40..59): an enemy that FLIES.
 	_ground(g, 40, 47)
 	# gap 48-50 with a Flyer bobbing over it
-	g[FLOOR - 4][49] = FLYER
+	g[FLOOR - 4][49] = FLYER # the only Flyer: 15 of the 50 points
 	_ground(g, 51, 59)
-	g[FLOOR - 4][55] = FLYER
-	g[FLOOR - 4][58] = COIN
+	g[FLOOR - 4][55] = COIN
 
 	# 4 CONCLUDE (60..79): Walker + Flyer together, then the Flag.
 	_ground(g, 60, 66)
-	g[FLOOR - 1][60] = GROUND
-	g[FLOOR - 1][62] = WALKER
-	g[FLOOR - 1][64] = GROUND
-	# gap 67-69 guarded by a Flyer
-	g[FLOOR - 4][68] = FLYER
+	# gap 67-69, then a Walker waiting on the far side
 	_ground(g, 70, 79)
 	g[FLOOR - 1][73] = WALKER
 	g[FLOOR - 1][75] = GROUND
 	g[FLOOR - 1][77] = FLAG
 	var caps := [
 		{"title": "1  INTRODUCE", "text": "One slow Walker on safe ground. Jump on its head, or jump over it."},
-		{"title": "2  DEVELOP", "text": "More Walkers, now next to gaps and on steps."},
+		{"title": "2  DEVELOP", "text": "The Walker again, now on a step right after a gap."},
 		{"title": "3  TWIST", "text": "This enemy FLIES and can't be stomped. Watch it, then time your jump."},
-		{"title": "4  CONCLUDE", "text": "Walkers and Flyers together. Put it all together and reach the Flag!"},
+		{"title": "4  CONCLUDE", "text": "A gap, then a Walker guarding the Flag. Use everything you learned!"},
 	]
 	return _finish(g, 2, caps, Vector2i(3, FLOOR - 1))
 
@@ -183,19 +173,16 @@ static func _final_test() -> Dictionary:
 	g[FLOOR - 1][9] = WALKER
 	g[FLOOR - 1][12] = GROUND
 	g[FLOOR - 4][9] = COIN
-	g[FLOOR - 1][14] = SPRING
+	g[FLOOR - 1][15] = SPRING # not right behind the bump, so you can't hop over it
 	_block(g, 17, 18, FLOOR - 5, FLOOR - 1)
 
 	# 2 DEVELOP (20..39): spring over a pit, landing on a Walker's ledge.
 	_ground(g, 20, 23)
 	g[FLOOR - 1][22] = SPRING
 	# pit 24-26
-	_ground(g, 27, 34, FLOOR - 2)
-	g[FLOOR - 3][29] = GROUND
-	g[FLOOR - 3][31] = WALKER
-	g[FLOOR - 3][33] = GROUND
-	_ground(g, 35, 39)
-	g[FLOOR - 1][37] = SPIKES
+	_ground(g, 27, 33, FLOOR - 2)
+	_ground(g, 34, 39)
+	g[FLOOR - 1][37] = SPIKES # room to land after the ledge, then hop
 	g[FLOOR - 1][38] = SPIKES
 
 	# 3 TWIST (40..59): spring throws you over a wall and down onto a Walker; then a Flyer.
@@ -205,8 +192,7 @@ static func _final_test() -> Dictionary:
 	g[FLOOR - 8][44] = COIN
 	g[FLOOR - 1][48] = WALKER
 	g[FLOOR - 1][50] = GROUND
-	# gap 52-54 with a Flyer
-	g[FLOOR - 4][53] = FLYER
+	# gap 52-54
 	_ground(g, 55, 59)
 
 	# 4 CONCLUDE (60..79): spring jump past a Flyer, one last Walker, the Flag.
@@ -216,14 +202,11 @@ static func _final_test() -> Dictionary:
 	g[FLOOR - 9][66] = FLYER
 	g[FLOOR - 7][66] = COIN
 	_ground(g, 68, 79, FLOOR - 3)
-	g[FLOOR - 4][70] = GROUND
-	g[FLOOR - 4][73] = WALKER
-	g[FLOOR - 4][75] = GROUND
 	g[FLOOR - 4][77] = FLAG
 	var caps := [
 		{"title": "1  INTRODUCE", "text": "You already know springs and Walkers. Here they are again, safe and one at a time."},
-		{"title": "2  DEVELOP", "text": "Spring over a pit onto a ledge, then deal with the Walker there."},
-		{"title": "3  TWIST", "text": "The ideas combine: the spring throws you over a wall and down onto a Walker. Then a Flyer guards a gap."},
-		{"title": "4  CONCLUDE", "text": "The final exam: a spring jump under a Flyer, one last Walker, then the Flag!"},
+		{"title": "2  DEVELOP", "text": "Spring over a pit onto a ledge, then hop the spikes."},
+		{"title": "3  TWIST", "text": "The ideas combine: the spring throws you over a wall and down onto a Walker."},
+		{"title": "4  CONCLUDE", "text": "The final exam: a spring jump under a Flyer, then the Flag!"},
 	]
 	return _finish(g, 1, caps, Vector2i(3, FLOOR - 1))
