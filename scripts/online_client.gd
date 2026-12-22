@@ -59,10 +59,14 @@ func validate_team(team_name: String) -> void:
 	)
 
 
+var last_session_revealed := false
+
+
 func fetch_levels(session_code: String = "") -> void:
 	var path := "/levels" if session_code.is_empty() else "/levels?session=%s" % session_code.uri_encode()
 	_send_json_request(HTTPClient.METHOD_GET, path, {}, func(ok: bool, data: Variant):
 		if ok and data is Dictionary:
+			last_session_revealed = bool(data.get("revealed", false))
 			levels_fetched.emit(data.get("levels", []))
 		else:
 			request_failed.emit("Could not reach community server")
@@ -116,7 +120,10 @@ func submit_score(level_id: int, player_name: String, raw_time: float, coins: in
 		if ok and data is Dictionary:
 			score_submitted.emit(level_id, data.get("scores", []))
 		else:
-			request_failed.emit("Could not submit score")
+			var msg := "Could not submit score"
+			if data is Dictionary and data.has("detail"):
+				msg = str(data.get("detail"))
+			request_failed.emit(msg)
 	)
 
 

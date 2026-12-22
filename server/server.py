@@ -120,14 +120,26 @@ def init_db() -> None:
 
 
 def _ensure_session_column() -> None:
-    """Add levels.session_code to existing databases without losing data."""
+    """Add levels.session_code and sessions.revealed to existing databases without losing data."""
     with get_db() as conn:
         if USE_PG:
             _exec(conn, "ALTER TABLE levels ADD COLUMN IF NOT EXISTS session_code TEXT NOT NULL DEFAULT ''")
+            _exec(conn, "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS revealed INTEGER NOT NULL DEFAULT 0")
         else:
             cols = [r[1] for r in conn.execute("PRAGMA table_info(levels)").fetchall()]
             if "session_code" not in cols:
                 conn.execute("ALTER TABLE levels ADD COLUMN session_code TEXT NOT NULL DEFAULT ''")
+            scols = [r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
+            if "revealed" not in scols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0")
+
+
+def _is_session_revealed(conn, code: str) -> bool:
+    c = _norm_code(code)
+    if not c:
+        return False
+    row = _exec(conn, "SELECT revealed FROM sessions WHERE code = ?", (c,)).fetchone()
+    return bool(row and int(row["revealed"] or 0) != 0)
 
 
 def _team_key(name: Any) -> str:
@@ -317,7 +329,7 @@ def list_levels(session: str = ""):
             d = dict(r)
             d["budget"] = _calc_budget(d.pop("data_json", "{}"))
             out.append(d)
-        return {"levels": out}
+        return {"levels": out, "revealed": _is_session_revealed(conn, code)}
 
 
 @app.get("/levels/{level_id}")
@@ -412,9 +424,11 @@ def get_scores(level_id: int):
 def submit_score(level_id: int, req: SubmitScoreRequest):
     now = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
-        exists = _exec(conn, "SELECT 1 FROM levels WHERE id = ?", (level_id,)).fetchone()
-        if exists is None:
+        lv = _exec(conn, "SELECT session_code FROM levels WHERE id = ?", (level_id,)).fetchone()
+        if lv is None:
             raise HTTPException(status_code=404, detail="Level not found")
+        if _is_session_revealed(conn, lv["session_code"]):
+            raise HTTPException(status_code=403, detail="Winner already revealed — scores are locked!")
         _exec(
             conn,
             """
@@ -596,8 +610,8 @@ def session_standings(code: str):
             continue
         names.setdefault(k, " ".join(str(sc["player"]).split()))
         bk = (k, int(sc["level_id"]))
-        if bk not in best or float(sc["net_time"]) < best[bk]["net"]:
-            best[bk] = {"net": float(sc["net_time"]), "coins": int(sc["coins"])}
+        # Scores are ordered by id ASC; keep the last saved win per (team, level).
+        best[bk] = {"net": float(sc["net_time"]), "coins": int(sc["coins"])}
 
     # Per-level penalty and records
     level_out = []
@@ -678,6 +692,17 @@ def session_standings(code: str):
         "session": code, "penalty_sec": PENALTY_SEC, "teams": teams, "levels": level_out,
         "feed": feed[:12], "live": _live_players(code),
     }
+
+
+@app.post("/sessions/{code}/reveal")
+def reveal_session(code: str):
+    c = _norm_code(code)
+    if not c:
+        raise HTTPException(status_code=400, detail="Missing session code")
+    with get_db() as conn:
+        _register_session(conn, c)
+        _exec(conn, "UPDATE sessions SET revealed = 1 WHERE code = ?", (c,))
+    return {"ok": True, "session_code": c, "revealed": True}
 
 
 @app.get("/display", response_class=HTMLResponse)

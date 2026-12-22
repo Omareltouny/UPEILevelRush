@@ -329,6 +329,9 @@ function nextPop() {
 
 // ---------------------------------------------------------------- winner reveal
 function reveal() {
+  fetch("/sessions/" + encodeURIComponent(code) + "/reveal", { method: "POST" }).catch(() => {});
+  const btn = document.getElementById("revealBtn");
+  if (btn) btn.textContent = "🏆 Winner Revealed (Locked)";
   const r = document.getElementById("reveal");
   const top = ((latest && latest.teams) || []).slice(0, 3);
   r.style.display = "flex";

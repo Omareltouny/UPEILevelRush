@@ -40,6 +40,10 @@ var current_online_level_author := ""
 var _live_ping_timer := 0.0 # one warning per drag, not one per tile
 var _pending_score_data: Dictionary = {}
 var _unlocked_achievements: Dictionary = {}
+var _saved_own_draft: Dictionary = {}
+var _saved_own_name := "New Level"
+var _saved_own_verified := false
+var _saved_own_jump := 3.0
 
 var _shake_timer := 0.0
 var _respawn_timer := 0.0
@@ -586,6 +590,38 @@ func _apply_edit_at_mouse(erase: bool) -> void:
 	current_online_level_id = -1
 
 
+func _is_playing_rival_level() -> bool:
+	return current_online_level_id > 0 and not current_online_level_author.is_empty() \
+		and current_online_level_author.strip_edges().to_lower() != team_name.strip_edges().to_lower()
+
+
+func _save_own_draft() -> void:
+	if current_online_level_id > 0:
+		return
+	_saved_own_draft = level.serialize_to_dict(jump_tiles)
+	_saved_own_name = current_level_name
+	_saved_own_verified = is_verified_clear
+	_saved_own_jump = jump_tiles
+
+
+func _restore_own_draft() -> void:
+	_rondo_active = false
+	current_online_level_id = -1
+	current_online_level_author = ""
+	if not _saved_own_draft.is_empty():
+		jump_tiles = level.load_from_dict(_saved_own_draft)
+		current_level_name = _saved_own_name
+		is_verified_clear = _saved_own_verified
+		ui.set_jump_slider_value(jump_tiles)
+		ui.set_theme_name(Level.THEME_NAMES[level.current_theme])
+		ui.set_coin_count(0, level.count_coins())
+	else:
+		level.load_empty_level()
+		current_level_name = "New Level"
+		is_verified_clear = false
+		ui.set_coin_count(0, 0)
+
+
 func toggle_mode() -> void:
 	if not _session_joined:
 		online.fetch_sessions()
@@ -593,6 +629,11 @@ func toggle_mode() -> void:
 		return
 	if is_edit_mode:
 		_enter_play_mode()
+	elif _is_playing_rival_level():
+		_restore_own_draft()
+		_enter_edit_mode()
+		_focus_edit_cam_on_start()
+		ui.show_toast("Returned to your own level (rival levels cannot be edited)")
 	else:
 		_enter_edit_mode()
 
@@ -937,7 +978,7 @@ func _on_player_won() -> void:
 			)
 		else:
 			_rondo_active = false
-			ui.show_toast("Rondo complete! You beat all %d rival levels!" % _rondo_queue.size())
+			ui.show_toast("Rondo complete! Press Browse to replay anytime until Reveal Winner (latest win counts).")
 			get_tree().create_timer(1.6).timeout.connect(func():
 				_on_leaderboard_requested(-1)
 			)
@@ -1085,6 +1126,9 @@ func _make_auto_level_name(team: String) -> String:
 
 
 func _on_publish_menu() -> void:
+	if _is_playing_rival_level():
+		ui.show_toast("You cannot publish a rival team's level!")
+		return
 	if not is_verified_clear:
 		ui.show_toast("Defeat your own level first before publishing!")
 		return
@@ -1170,6 +1214,16 @@ func _on_levels_fetched_for_rondo_or_board(levels: Array) -> void:
 		online.fetch_scores(_my_published_level_id)
 		return
 
+	if online.last_session_revealed:
+		_rondo_active = false
+		ui.show_toast("Winner already revealed! Replays are now closed.")
+		return
+
+	if _my_published_level_id <= 0:
+		_rondo_active = false
+		ui.show_toast("Publish your own level first before browsing!")
+		return
+
 	if rivals.is_empty():
 		_rondo_active = false
 		ui.show_toast("No rival levels published yet in %s!" % session_code)
@@ -1186,7 +1240,7 @@ func _on_levels_fetched_for_rondo_or_board(levels: Array) -> void:
 	_rondo_index = 0
 	_rondo_active = true
 	var first_lv: Dictionary = _rondo_queue[0]
-	ui.show_toast("Rondo 1/%d: %s (Budget %d)" % [_rondo_queue.size(), str(first_lv.get("title", "Level")), int(first_lv.get("budget", 0))])
+	ui.show_toast("Rondo 1/%d: %s — replay Browse anytime until Reveal Winner (latest win counts)" % [_rondo_queue.size(), str(first_lv.get("title", "Level"))])
 	online.fetch_level(int(first_lv.get("id", -1)))
 
 
@@ -1199,6 +1253,7 @@ func _on_online_level_loaded(info: Dictionary) -> void:
 	if not (data is Dictionary):
 		ui.show_toast("Invalid online level data!")
 		return
+	_save_own_draft()
 	if not is_edit_mode:
 		_enter_edit_mode()
 	jump_tiles = level.load_from_dict(data)
